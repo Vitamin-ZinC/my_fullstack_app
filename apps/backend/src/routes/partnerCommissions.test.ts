@@ -249,3 +249,19 @@ test("RUB purchases wait for currency normalization instead of creating a wrong 
   assert.equal(saved.originalCurrency, "rub"); assert.equal(saved.currencyNormalizationRequired, true);
   assert.equal(status.error, "CURRENCY_NORMALIZATION_REQUIRED");
 });
+
+test("RUB bundle commissions use the captured EUR commercial basis, never RUB kopecks or a new price", async t => {
+  let sent: any; let event: any = null; let sends = 0;
+  stub(t, prisma.payment, "findUnique", async () => ({ id: "rub-bundle", status: "SUCCEEDED", productCode: "STARTER", amount: 100000, currency: "rub", bundleBaseEurAmount: 1200, userId: "user", paidAt: new Date(base.effectiveAt) }));
+  stub(t, prisma.partnerAttribution, "findUnique", async () => ({ referralCode: "REF", partnerCoreProgramId: base.programId }));
+  stub(t, prisma.partnerAffiliateProgram, "findFirst", async () => ({ id: "local", partnerCoreProgramId: base.programId }));
+  stub(t, prisma.partnerEvent, "findUnique", async () => event);
+  stub(t, prisma.partnerEvent, "upsert", async (args: any) => { event = args.create; return event; });
+  stub(t, prisma.partnerEvent, "update", async (args: any) => { Object.assign(event, args.data); return event; });
+  t.mock.method(globalThis, "fetch", async (_url: any, init: any) => { sends++; sent = JSON.parse(init.body); return Response.json({}); });
+  assert.equal(await recordPaymentConversionForPayment("rub-bundle"), "SUCCEEDED");
+  assert.equal(await recordPaymentConversionForPayment("rub-bundle"), "SUCCEEDED");
+  assert.equal(sends, 1); assert.equal(sent.paymentAmountCents, 1200);
+  assert.equal(sent.referralCode, "REF"); assert.equal(sent.occurredAt, base.effectiveAt);
+  assert.equal(sent.commissionRateBps, undefined); assert.equal(sent.currencyNormalizationRequired, undefined);
+});

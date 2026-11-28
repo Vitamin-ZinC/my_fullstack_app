@@ -22,7 +22,9 @@
 
 ## Partner Core currency boundary
 
-The currently integrated conversion contract has `paymentAmountCents` without currency. RUB purchase conversion events are stored as FAILED with `CURRENCY_NORMALIZATION_REQUIRED`, original currency and stable idempotency key. They are excluded from automatic retry. Do not send RUB kopecks as EUR/USD cents or invent an exchange rate. Release these events only after an agreed Core currency/FX contract; calculation and global ledger stay in Core. EUR flows use the existing contract. Refund/dispute reconciliation remains subject to the provider/Gate supported callback contract; do not issue a financial refund merely by editing a local payment status.
+The integrated conversion contract has `paymentAmountCents` without currency; Core programs/ledger default to EUR. By explicit product-owner decision, RUB bundle commission uses the bundle's EUR catalog price captured as `bundleBaseEurAmount` when the order is created (default 1,200 euro cents). This is an agreed commercial basis, NOT a claim that RUB 1,000 was FX-converted into EUR 12. Later catalog edits cannot change this basis. Calculation and ledger remain in Core.
+
+Legacy RUB orders without a captured basis stay FAILED with `CURRENCY_NORMALIZATION_REQUIRED` and are excluded from automatic retry. Never infer their historic basis from today's catalog. Migration `202611280002_bundle_commission_basis` backfills only EUR bundle orders from their actual EUR amount. Refund/dispute reconciliation remains subject to the provider/Gate supported callback contract; do not issue a financial refund merely by editing a local payment status.
 
 ## Verification and release
 

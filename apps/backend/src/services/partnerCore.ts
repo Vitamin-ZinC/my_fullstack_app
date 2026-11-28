@@ -1278,14 +1278,16 @@ export async function recordPaymentConversionForPayment(paymentId: string) {
   if (!programId) return "SKIPPED";
 
   const externalInvoiceId = payment.stripeCheckoutSessionId ?? payment.stripePaymentIntentId ?? payment.id;
+  const isRub = payment.currency?.toLowerCase() === "rub";
+  const bundleBasis = payment.productCode === "STARTER" ? payment.bundleBaseEurAmount : null;
   const payload: PartnerCoreConversionRequest = {
     programId,
     eventType: "payment",
     externalId: `invoice:${externalInvoiceId}`,
     referralCode: attribution.referralCode,
     customerRef: hashSubject(payment.userId),
-    paymentAmountCents: payment.amount,
-    ...(payment.currency?.toLowerCase() === "rub" ? { originalCurrency: "rub", currencyNormalizationRequired: true } : {}),
+    paymentAmountCents: isRub && bundleBasis && bundleBasis > 0 ? bundleBasis : payment.amount,
+    ...(isRub && (!bundleBasis || bundleBasis <= 0) ? { originalCurrency: "rub", currencyNormalizationRequired: true } : {}),
     occurredAt: payment.paidAt?.toISOString(),
     idempotencyKey: `orken:invoice:${externalInvoiceId}:affiliate`
   };

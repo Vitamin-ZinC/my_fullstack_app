@@ -123,6 +123,7 @@ model Payment {
   gateProvider          String?
   productCode           String        @default("REPORT")
   bundleName            String?
+  bundleBaseEurAmount   Int?
   bundleNavigatorMonths Int           @default(0)
   bundleRepeatCredits   Int           @default(0)
   bundleRepeatUsed      Int           @default(0)

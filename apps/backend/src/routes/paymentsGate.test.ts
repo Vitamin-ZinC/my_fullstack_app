@@ -35,12 +35,12 @@ test("checkout freezes bundle composition and currency, retries one Gate order a
   });
   const send = (productCode: string, currency = "rub") => app.inject({ method: "POST", url: "/api/payments/create-checkout-session", headers: { "x-guest-token": "synthetic" }, payload: { analysisId: "analysis", productCode, currency } });
   const first = await send("STARTER"); assert.equal(first.statusCode, 200, first.body);
-  assert.equal(first.json().amount, 100000); assert.equal(payment.bundleNavigatorMonths, 3);
-  config = { ...config, amountRub: 200000, navigatorMonths: 6, repeatDiagnostics: 2 };
+  assert.equal(first.json().amount, 100000); assert.equal(payment.bundleNavigatorMonths, 3); assert.equal(payment.bundleBaseEurAmount, 1200);
+  config = { ...config, amountRub: 200000, amountEur: 9900, navigatorMonths: 6, repeatDiagnostics: 2 };
   assert.equal((await send("STARTER", "eur")).statusCode, 409);
   assert.equal((await send("REPORT")).statusCode, 409);
   assert.equal((await send("STARTER")).json().amount, 100000);
-  assert.equal(payment.bundleNavigatorMonths, 3); assert.equal(payment.bundleRepeatCredits, 1); assert.equal(calls, 1);
+  assert.equal(payment.bundleNavigatorMonths, 3); assert.equal(payment.bundleRepeatCredits, 1); assert.equal(payment.bundleBaseEurAmount, 1200); assert.equal(calls, 1);
   payment = null;
   assert.equal((await send("REPORT", "eur")).json().amount, 500); assert.equal(calls, 2);
 });

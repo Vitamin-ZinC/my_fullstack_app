@@ -416,7 +416,7 @@ export async function paymentRoutes(app: FastifyInstance) {
           data: {
             analysisId: analysis.id, userId: analysis.userId, viaPaymentGate: true,
               ...(isBundle && bundle ? { userId: access.session.userId, productCode: "STARTER", bundleName: getRequestedLocale(request) === "en" ? bundle.nameEn : bundle.nameRu,
-                bundleNavigatorMonths: bundle.navigatorMonths, bundleRepeatCredits: bundle.repeatDiagnostics } : {}),
+                bundleBaseEurAmount: bundle.amountEur, bundleNavigatorMonths: bundle.navigatorMonths, bundleRepeatCredits: bundle.repeatDiagnostics } : {}),
             amount: finalAmount, originalAmount: price.amount, discountAmount: promoResult.discountAmount,
             currency: price.currency, promoCodeId: promoResult.promo?.id ?? null
           },

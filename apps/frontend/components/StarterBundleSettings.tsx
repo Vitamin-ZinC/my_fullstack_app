@@ -35,6 +35,7 @@ export function StarterBundleSettings({ settings, onSaved }: { settings: AppSett
       </div>
       <p className="muted">{en ? "Includes the initial full report. Repeat diagnostics must be used during Navigator access. BetaTransfer is one-time only; available payment methods depend on country, merchant limits and the final quote. Changes apply to new orders only." : "Включает первый полный отчёт. Повторные диагностики доступны в период доступа к Навигатору. BetaTransfer: только разовая оплата; способы зависят от страны, лимитов мерчанта и итоговой суммы. Изменения применяются только к новым заказам."}</p>
       <button className="button" disabled={busy} type="submit"><Save size={18} />{en ? "Save bundle" : "Сохранить пакет"}</button>
+      <p className="muted">{en ? "For RUB bundle purchases, referral commission uses the EUR catalog price saved in the order, not a live exchange rate." : "Для рублёвого пакета база реферальной комиссии: EUR-цена, сохранённая в заказе. Это не пересчёт по валютному курсу."}</p>
       {message && <p role="status">{message}</p>}
     </form>
   </section>;

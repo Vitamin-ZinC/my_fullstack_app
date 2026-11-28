@@ -48,6 +48,8 @@ test("report checkout sends a stable order and rejects a foreign redirect or cha
     assert.equal(new Headers(options.headers).get("Idempotency-Key"), "orken-report:order-1");
     const payload = JSON.parse(String(options.body));
     assert.equal(payload.amount, 300);
+    assert.equal(payload.provider, "stripe");
+    assert.equal(payload.payment_method, "card");
     assert.equal(payload.metadata.orken_report_order, "order-1");
     return Response.json(checkout);
   });
@@ -57,4 +59,16 @@ test("report checkout sends a stable order and rejects a foreign redirect or cha
   await assert.rejects(createReportGateCheckout(order, "test-key"), /inconsistent checkout/);
   checkout = { ...checkout, url: `https://pay.enchantstartup.com/checkout/${id}`, amount: 400 };
   await assert.rejects(createReportGateCheckout(order, "test-key"), /inconsistent checkout/);
+});
+
+test("bundle checkout is one-time BetaTransfer and retains the local RUB quote", async t => {
+  const id = randomUUID();
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    const payload = JSON.parse(String(options.body));
+    assert.equal(payload.provider, "betatransfer"); assert.equal(payload.payment_method, "betatransfer");
+    assert.equal(payload.mode, "payment"); assert.equal(payload.amount, 100000); assert.equal(payload.currency, "rub");
+    assert.equal(payload.line_items[0].name, "Purchased bundle");
+    return Response.json({ id, url: `https://pay.enchantstartup.com/checkout/${id}`, amount: 100000, currency: "rub", metadata: { callback_contract: "payment_gate_signed_v1" } });
+  });
+  await createReportGateCheckout({ id: "bundle", analysisId: "analysis", amount: 100000, currency: "rub", productCode: "STARTER", bundleName: "Purchased bundle" }, "test-key");
 });

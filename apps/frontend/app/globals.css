@@ -9921,6 +9921,12 @@ p {
 }
 .language-switcher button:focus-visible { outline: 2px solid #39d7e5; outline-offset: 2px; }
 .language-bar .language-switcher button { height: 28px; }
+.starter-bundle-offer { max-width: 1160px; margin: 24px auto; padding: 24px; border-block: 1px solid #235060; display: grid; gap: 14px; min-width: 0; }
+.starter-bundle-offer h2 { margin: 0; font-size: 22px; }
+.starter-bundle-offer p { margin: 0; line-height: 1.6; color: #c1cbd6; }
+.starter-bundle-heading { display: flex; align-items: center; gap: 12px; color: #5ce6ec; }
+.starter-bundle-offer .button { width: fit-content; max-width: 100%; white-space: normal; }
+@media (max-width: 600px) { .starter-bundle-offer { padding: 20px 16px; } .starter-bundle-offer .button { width: 100%; } }
 @media (max-width: 480px) {
   .language-bar { padding-inline: 12px; }
   .landing-v2-nav-inner { gap: 8px; }

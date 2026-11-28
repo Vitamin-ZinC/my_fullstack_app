@@ -41,6 +41,7 @@ import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 import { openTelegramConnectUrl } from "@/lib/telegram";
 import { useSiteText } from "@/lib/useSiteText";
 import { OrkenGuide } from "@/components/OrkenGuide";
+import { StarterBundleAccess } from "@/components/StarterBundleAccess";
 import { HabitArchiveSearch } from "@/components/habits/HabitArchiveSearch";
 import { publishHabitProgramUpdate, subscribeHabitProgramUpdates } from "@/lib/habitProgramUpdates";
 
@@ -778,6 +779,7 @@ function HabitsContent() {
       </nav>
 
       <section className="habits-main">
+        {tab === "settings" && <StarterBundleAccess />}
         <header className="habits-topbar">
           <div>
             <div className="eyebrow">{sectionMeta.eyebrow}</div>

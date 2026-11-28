@@ -1,4 +1,5 @@
 "use client";
+import { StarterBundleSettings } from "@/components/StarterBundleSettings";
 import { useSiteText } from "@/lib/useSiteText";
 import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 
@@ -283,8 +284,8 @@ export function AdminConsole({ section }: { section: AdminSection }) {
     en: JSON.stringify(defaultSiteText.en, null, 2)
   });
   const [priceForm, setPriceForm] = useState({
-    amount: "300",
-    currency: "usd"
+    amount: "500",
+    currency: "eur"
   });
   const [habitPriceForm, setHabitPriceForm] = useState({
     amount: "800",
@@ -534,8 +535,8 @@ export function AdminConsole({ section }: { section: AdminSection }) {
     const amount = nextSettings.find((item) => item.key === reportPriceAmountSettingKey)?.value;
     const currency = nextSettings.find((item) => item.key === reportPriceCurrencySettingKey)?.value;
     setPriceForm({
-      amount: typeof amount === "number" || typeof amount === "string" ? String(amount) : "300",
-      currency: typeof currency === "string" ? currency : "usd"
+      amount: typeof amount === "number" || typeof amount === "string" ? String(amount) : "500",
+      currency: typeof currency === "string" ? currency : "eur"
     });
   }
 
@@ -1547,6 +1548,7 @@ export function AdminConsole({ section }: { section: AdminSection }) {
             </div>
           </section>}
 
+          {section === "commercial" && <StarterBundleSettings key={JSON.stringify(settings.find(item => item.key === "starter_bundle")?.value)} settings={settings} onSaved={refresh} />}
           {section === "commercial" && <section id="admin-pricing" className="card stack admin-section-card">
             <div>
               <h2>{adminText.priceTitle}</h2>

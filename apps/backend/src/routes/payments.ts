@@ -2,10 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import Stripe from "stripe";
 import { env } from "../env.js";
-import { getRequestedLocale, requireAnalysisAccess } from "../lib/auth.js";
+import { getRequestedLocale, requireAnalysisAccess, requireSession } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
 import { calculatePromoDiscount, normalizePromoCode, validatePromoCode } from "../services/promoCodes.js";
-import { getReportPriceConfig } from "../services/pricing.js";
+import { getReportPriceConfig, formatPriceLabel } from "../services/pricing.js";
+import { activateStarterBundle, claimStarterReport, getStarterBundleAccess, getStarterBundleConfig } from "../services/starterBundle.js";
 import { recordTrafficConversion } from "../services/webTraffic.js";
 import { createReportGateCheckout, isReportGatePaid, parseReportGateCallback, verifyReportGateCallback } from "../services/reportPaymentGate.js";
 import { handleCoachCheckoutCompleted, handleCoachInvoicePaid, handleCoachRefund, handleCoachSubscriptionLifecycle } from "../services/coachCommerce.js";
@@ -20,7 +21,9 @@ const stripe = env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY) : null;
 
 const createIntentSchema = z.object({
   analysisId: z.string(),
-  promoCode: z.string().trim().min(1).max(64).optional()
+  promoCode: z.string().trim().min(1).max(64).optional(),
+  productCode: z.enum(["REPORT", "STARTER"]).default("REPORT"),
+  currency: z.enum(["eur", "rub"]).optional()
 });
 
 async function resolvePromoDiscount(rawCode: string | undefined, amount: number, currency: string) {
@@ -39,10 +42,32 @@ async function resolvePromoDiscount(rawCode: string | undefined, amount: number,
 }
 
 export async function paymentRoutes(app: FastifyInstance) {
-  app.get("/api/payments/config", async () => getReportPriceConfig());
+  app.get("/api/payments/config", async () => {
+    const [price, bundle] = await Promise.all([getReportPriceConfig(), getStarterBundleConfig()]);
+    return { ...price, starterBundle: { ...bundle, eurLabel: formatPriceLabel(bundle.amountEur, "eur"), rubLabel: formatPriceLabel(bundle.amountRub, "rub"),
+      checkoutAvailable: Boolean(env.REPORT_PAYMENT_GATE_ENABLED && env.REPORT_PAYMENT_GATE_KEY && Buffer.byteLength(env.REPORT_PAYMENT_GATE_CALLBACK_SECRET ?? "", "utf8") >= 32) } };
+  });
+
+  app.get("/api/payments/bundle-access", async (request, reply) => {
+    const session = await requireSession(request, reply);
+    if (!session) return;
+    return getStarterBundleAccess(session.userId);
+  });
+
+  app.post("/api/payments/claim-bundle-report", async (request, reply) => {
+    const body = z.object({ analysisId: z.string().min(1) }).parse(request.body);
+    const access = await requireAnalysisAccess(request, reply, body.analysisId);
+    if (!access) return;
+    if (!access.session.userId) return reply.code(401).send({ error: "Sign in to use included diagnostics" });
+    try {
+      await claimStarterReport(access.session.userId, body.analysisId);
+      return { url: `${env.APP_ORIGIN}/report/${encodeURIComponent(body.analysisId)}/full` };
+    } catch { return reply.code(409).send({ error: "Included diagnostic is unavailable or another payment is pending" }); }
+  });
 
   app.post("/api/payments/create-intent", async (request, reply) => {
     const body = createIntentSchema.parse(request.body);
+    if (body.productCode !== "REPORT") return reply.code(409).send({ error: "Use hosted checkout for bundles" });
     const access = await requireAnalysisAccess(request, reply, body.analysisId);
     if (!access) return;
     const analysis = access.analysis;
@@ -265,6 +290,16 @@ export async function paymentRoutes(app: FastifyInstance) {
       };
     }
 
+    const isBundle = body.productCode === "STARTER";
+    if (isBundle && !access.session.userId) return reply.code(401).send({ error: "Sign in to buy a bundle" });
+    if (isBundle && ((!env.REPORT_PAYMENT_GATE_ENABLED && !analysis.payment?.gateCheckoutUrl) || body.promoCode)) return reply.code(409).send({ error: "Bundle checkout is unavailable or does not accept this promo code" });
+    if (analysis.payment && ((analysis.payment.productCode ?? "REPORT") !== body.productCode ||
+        (isBundle && analysis.payment.currency !== (body.currency ?? "eur")))) {
+      return reply.code(409).send({ error: "Complete the existing payment before selecting another offer or currency" });
+    }
+    const bundle = isBundle ? await getStarterBundleConfig() : null;
+    if (bundle && !bundle.enabled && !analysis.payment) return reply.code(409).send({ error: "Bundle is not available" });
+
     const gateRequested = (env.REPORT_PAYMENT_GATE_ENABLED && !analysis.payment) || analysis.payment?.viaPaymentGate;
     const existingGatePayment = analysis.payment?.viaPaymentGate ? analysis.payment : null;
     let expiredStripeCheckoutId: string | undefined;
@@ -289,7 +324,10 @@ export async function paymentRoutes(app: FastifyInstance) {
     }
 
     await recordTrafficConversion(request, "REPORT_CHECKOUT", `report:${analysis.id}`);
-    const price = await getReportPriceConfig();
+    const price = isBundle && bundle ? {
+      amount: (body.currency ?? "eur") === "rub" ? bundle.amountRub : bundle.amountEur,
+      currency: body.currency ?? "eur"
+    } : await getReportPriceConfig();
     let promoResult: Awaited<ReturnType<typeof resolvePromoDiscount>>;
     try {
       promoResult = existingGatePayment ? { promo: null, discountAmount: 0 } : await resolvePromoDiscount(body.promoCode, price.amount, price.currency);
@@ -377,6 +415,8 @@ export async function paymentRoutes(app: FastifyInstance) {
         await tx.payment.createMany({
           data: {
             analysisId: analysis.id, userId: analysis.userId, viaPaymentGate: true,
+              ...(isBundle && bundle ? { userId: access.session.userId, productCode: "STARTER", bundleName: getRequestedLocale(request) === "en" ? bundle.nameEn : bundle.nameRu,
+                bundleNavigatorMonths: bundle.navigatorMonths, bundleRepeatCredits: bundle.repeatDiagnostics } : {}),
             amount: finalAmount, originalAmount: price.amount, discountAmount: promoResult.discountAmount,
             currency: price.currency, promoCodeId: promoResult.promo?.id ?? null
           },
@@ -384,7 +424,8 @@ export async function paymentRoutes(app: FastifyInstance) {
         });
         return tx.payment.findUniqueOrThrow({ where: { analysisId: analysis.id } });
       });
-      if (!payment.viaPaymentGate || payment.status !== "PENDING") {
+      if (!payment.viaPaymentGate || payment.status !== "PENDING" || payment.productCode !== body.productCode ||
+          (isBundle && payment.currency !== (body.currency ?? "eur"))) {
         return reply.code(409).send({ error: "This report already has a payment" });
       }
       let checkoutId = payment.gateCheckoutId;
@@ -516,13 +557,20 @@ export async function paymentRoutes(app: FastifyInstance) {
         event.currency?.toLowerCase() !== payment.currency.toLowerCase() || (payment.gateProvider && payment.gateProvider !== event.provider)) {
       return reply.code(409).send({ error: "Payment callback does not match the report order" });
     }
+    if (payment.productCode === "STARTER" && (event.provider !== "betatransfer" || !payment.userId)) {
+      return reply.code(409).send({ error: "Bundle payment provider or owner mismatch" });
+    }
 
+    const paidAt = event.event_created_at ? new Date(event.event_created_at) : new Date();
     const confirmed = await prisma.$transaction(async (tx) => {
       const updated = await tx.payment.updateMany({
         where: { id: payment.id, status: "PENDING" },
-        data: { status: "SUCCEEDED", paidAt: new Date(), gateProvider: event.provider }
+        data: { status: "SUCCEEDED", paidAt, gateProvider: event.provider }
       });
       if (updated.count === 0) return false;
+      if (payment.productCode === "STARTER") {
+        await activateStarterBundle(tx, payment, paidAt);
+      }
       if (payment.promoCodeId) {
         await tx.promoCode.update({ where: { id: payment.promoCodeId }, data: { redemptions: { increment: 1 } } });
       }

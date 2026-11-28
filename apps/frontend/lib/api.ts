@@ -44,6 +44,7 @@ import type {
   MeReportSummary,
   MeResponse,
   PaymentConfigResponse,
+  StarterBundleAccess,
   PaymentIntentResponse,
   PhotoSuitabilityResponse,
   PartnerAffiliateProgramInput,
@@ -624,13 +625,17 @@ export const api = {
     body: JSON.stringify({ email })
   }),
   getPaymentConfig: () => request<PaymentConfigResponse>("/api/payments/config"),
+  getBundleAccess: () => request<StarterBundleAccess>("/api/payments/bundle-access"),
+  claimBundleReport: (analysisId: string) => request<{ url: string }>("/api/payments/claim-bundle-report", {
+    method: "POST", body: JSON.stringify({ analysisId })
+  }),
   createPaymentIntent: (analysisId: string, promoCode?: string) => request<PaymentIntentResponse>("/api/payments/create-intent", {
     method: "POST",
     body: JSON.stringify({ analysisId, promoCode: promoCode?.trim() || undefined })
   }),
-  createCheckoutSession: (analysisId: string, promoCode?: string) => request<CheckoutSessionResponse>("/api/payments/create-checkout-session", {
+  createCheckoutSession: (analysisId: string, promoCode?: string, productCode: "REPORT" | "STARTER" = "REPORT", currency?: "eur" | "rub") => request<CheckoutSessionResponse>("/api/payments/create-checkout-session", {
     method: "POST",
-    body: JSON.stringify({ analysisId, promoCode: promoCode?.trim() || undefined })
+    body: JSON.stringify({ analysisId, promoCode: promoCode?.trim() || undefined, productCode, currency })
   }),
   trackEvent: async (name: string, properties?: Record<string, unknown>, analysisId?: string) => {
     await ensureGuestSession();

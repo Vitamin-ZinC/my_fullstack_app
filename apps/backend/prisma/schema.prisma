@@ -121,6 +121,15 @@ model Payment {
   gateCheckoutId        String?       @unique
   gateCheckoutUrl       String?
   gateProvider          String?
+  productCode           String        @default("REPORT")
+  bundleName            String?
+  bundleNavigatorMonths Int           @default(0)
+  bundleRepeatCredits   Int           @default(0)
+  bundleRepeatUsed      Int           @default(0)
+  bundleAccessEndsAt    DateTime?
+  sourceBundlePaymentId String?
+  sourceBundlePayment   Payment?      @relation("BundleCredits", fields: [sourceBundlePaymentId], references: [id], onDelete: Restrict)
+  bundleCreditPayments  Payment[]     @relation("BundleCredits")
   originalAmount        Int?
   discountAmount        Int           @default(0)
   amount                Int
@@ -128,6 +137,8 @@ model Payment {
   status                PaymentStatus @default(PENDING)
   createdAt             DateTime      @default(now())
   paidAt                DateTime?
+
+  @@index([userId, productCode, status, bundleAccessEndsAt])
 }
 
 model PromoCode {

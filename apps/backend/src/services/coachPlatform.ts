@@ -277,6 +277,11 @@ export async function resolveHabitAccessForUser(userId: string) {
   const now = new Date();
   const program = await prisma.habitProgram.findFirst({ where: { userId, status: "ACTIVE" }, orderBy: { createdAt: "desc" } });
   if (!program) return { allowed: false, source: "NONE" as const, program: null };
+  const prepaid = await prisma.payment.findFirst({
+    where: { userId, productCode: "STARTER", status: "SUCCEEDED", bundleAccessEndsAt: { gt: now } },
+    orderBy: { bundleAccessEndsAt: "desc" }, select: { bundleAccessEndsAt: true }
+  });
+  if (prepaid?.bundleAccessEndsAt) return { allowed: true, source: "PREPAID" as const, program, accessEndsAt: prepaid.bundleAccessEndsAt.toISOString() };
   const direct = program.subscriptionStatus === "ACTIVE"
     || program.subscriptionStatus === "CANCEL_AT_PERIOD_END"
     || (program.subscriptionStatus === "TRIAL" && Boolean(program.trialEndsAt && program.trialEndsAt > now));

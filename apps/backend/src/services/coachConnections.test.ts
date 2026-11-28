@@ -122,6 +122,7 @@ test("a pending or revoked relationship cannot expose even summary metrics or la
 });
 
 test("self-funded connections do not grant habit access without the client's own entitlement", async t => {
+  stub(t, prisma.payment, "findFirst", async () => null);
   stub(t, prisma.habitProgram, "findFirst", async () => ({ id: "program", subscriptionStatus: "EXPIRED" }));
   stub(t, prisma.coachClientRelationship, "findFirst", async ({ where }: any) => {
     assert.equal(JSON.stringify(where).includes("SELF_FUNDED"), false);

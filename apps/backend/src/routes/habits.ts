@@ -163,7 +163,8 @@ export async function habitsRoutes(app: FastifyInstance) {
       program: rankedProgram ? serializeProgram(rankedProgram, session.locale) : null,
       latestReport,
       config,
-      access: { allowed: access.allowed, source: access.source, relationshipId: "relationshipId" in access ? access.relationshipId : null }
+      access: { allowed: access.allowed, source: access.source, relationshipId: "relationshipId" in access ? access.relationshipId : null,
+        accessEndsAt: "accessEndsAt" in access ? access.accessEndsAt : null }
     };
   });
 

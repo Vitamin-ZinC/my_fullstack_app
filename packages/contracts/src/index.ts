@@ -1207,6 +1207,23 @@ export type PaymentConfigResponse = {
   amount: number;
   currency: string;
   priceLabel: string;
+  starterBundle?: StarterBundleConfig & { eurLabel: string; rubLabel: string; checkoutAvailable: boolean };
+};
+
+export type StarterBundleConfig = {
+  enabled: boolean;
+  nameRu: string;
+  nameEn: string;
+  amountEur: number;
+  amountRub: number;
+  navigatorMonths: number;
+  repeatDiagnostics: number;
+};
+
+export type StarterBundleAccess = {
+  authenticated: boolean;
+  accessEndsAt: string | null;
+  remainingDiagnostics: number;
 };
 
 export type HabitConfigResponse = PaymentConfigResponse & {
@@ -1438,7 +1455,7 @@ export type HabitMeResponse = {
   program: HabitProgramSummary | null;
   latestReport: HabitLatestReport | null;
   config: HabitConfigResponse;
-  access?: { allowed: boolean; source: "B2C" | "COACH_PACKAGE" | "COACH_SERVICE" | "EXPIRED" | "NONE"; relationshipId?: string | null };
+  access?: { allowed: boolean; source: "B2C" | "PREPAID" | "COACH_PACKAGE" | "COACH_SERVICE" | "EXPIRED" | "NONE"; relationshipId?: string | null; accessEndsAt?: string | null };
 };
 
 export type HabitProgramResponse = {
@@ -1559,6 +1576,8 @@ export function safeAccountReturnPath(value: string | null | undefined): string 
       if (invite && /^[a-zA-Z0-9_-]{20,512}$/.test(invite)) query.set("coach_invite", invite);
       return `/habits/coaching${query.size ? `?${query}` : ""}`;
     }
+    if (/^\/pay\/[a-zA-Z0-9_-]{1,128}$/.test(url.pathname)) return url.pathname;
+    if (/^\/pay\/[a-zA-Z0-9_-]{1,128}$/.test(url.pathname)) return url.pathname;
     return url.pathname === "/habits" ? "/habits" : "/account";
   } catch { return "/account"; }
 }

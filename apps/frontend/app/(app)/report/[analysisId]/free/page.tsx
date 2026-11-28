@@ -1,4 +1,5 @@
 "use client";
+import { StarterBundleOffer } from "@/components/StarterBundleOffer";
 import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 
 
@@ -56,7 +57,9 @@ export default function FreeReportPage() {
         <p className="muted">{text.mapMeaning}</p>
       </div>}
       {report && (
-        <div className="card cyan-border free-upgrade-card">
+        <>
+          <StarterBundleOffer href={`/pay/${analysisId}`} />
+          <div className="card cyan-border free-upgrade-card">
           <h2>{text.premiumTitle}{priceLabel && <span className="cyan"> · {priceLabel}</span>}</h2>
           <ul className="premium-benefits" data-testid="premium-benefits">{text.premiumBenefits.map((item, index) => <li key={index}><Check size={18} aria-hidden="true" /><span>{item}</span></li>)}</ul>
           <button className="button" data-testid="open-pro-report-link" onClick={() => window.location.assign(`/pay/${analysisId}`)}>
@@ -64,6 +67,7 @@ export default function FreeReportPage() {
           </button>
           <div className="very-muted free-upgrade-note">{text.upgradeNote}</div>
         </div>
+        </>
       )}
     </article>
   );

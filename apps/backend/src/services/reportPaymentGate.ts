@@ -13,6 +13,7 @@ const gateCheckoutSchema = z.object({
 const settlementSchema = z.object({
   id: z.uuid(),
   schema_version: z.literal("1"),
+  event_created_at: z.iso.datetime({ offset: true }).optional(),
   payment_session_id: z.uuid(),
   provider_session_id: z.string().min(1).nullable(),
   provider: z.enum(["stripe", "betatransfer"]),
@@ -53,8 +54,9 @@ export function isReportGatePaid(event: GateSettlement) {
     ["success", "completed", "paid", "succeeded"].includes(event.metadata.raw_status?.trim().toLowerCase() ?? "");
 }
 
-export async function createReportGateCheckout(input: { id: string; analysisId: string; amount: number; currency: string }, key: string) {
+export async function createReportGateCheckout(input: { id: string; analysisId: string; amount: number; currency: string; productCode?: string; bundleName?: string | null }, key: string) {
   const report = encodeURIComponent(input.analysisId);
+  const isBundle = input.productCode === "STARTER";
   const response = await fetch(apiUrl, {
     method: "POST",
     redirect: "error",
@@ -63,7 +65,10 @@ export async function createReportGateCheckout(input: { id: string; analysisId: 
       domain: "orken.life",
       amount: input.amount,
       currency: input.currency,
-      line_items: [{ name: "ORKEN.LIFE PRO report", amount: input.amount, currency: input.currency, quantity: 1 }],
+      provider: isBundle ? "betatransfer" : "stripe",
+      payment_method: isBundle ? "betatransfer" : "card",
+      mode: "payment",
+      line_items: [{ name: isBundle ? input.bundleName ?? "ORKEN bundle" : "ORKEN.LIFE PRO report", amount: input.amount, currency: input.currency, quantity: 1 }],
       success_url: `https://orken.life/report/${report}/full?payment=processing`,
       cancel_url: `https://orken.life/pay/${report}`,
       metadata: { order_id: input.id, orken_report_order: input.id, product_callback_url: callbackUrl }

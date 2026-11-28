@@ -235,3 +235,17 @@ test("report, renewal and coach conversion events persist the real paidAt for re
     assert.equal(event.commissionRateBps, undefined);
   }
 });
+
+test("RUB purchases wait for currency normalization instead of creating a wrong cent commission", async t => {
+  let saved: any; let status: any;
+  stub(t, prisma.payment, "findUnique", async () => ({ id: "rub-payment", status: "SUCCEEDED", amount: 100000, currency: "rub", userId: "user", paidAt: new Date(base.effectiveAt) }));
+  stub(t, prisma.partnerAttribution, "findUnique", async () => ({ referralCode: "REF", partnerCoreProgramId: base.programId }));
+  stub(t, prisma.partnerAffiliateProgram, "findFirst", async () => ({ id: "local", partnerCoreProgramId: base.programId }));
+  stub(t, prisma.partnerEvent, "findUnique", async () => null);
+  stub(t, prisma.partnerEvent, "upsert", async (args: any) => { saved = args.create.request; return {}; });
+  stub(t, prisma.partnerEvent, "update", async (args: any) => { status = args.data; return {}; });
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("RUB must not reach Core without a currency contract"); });
+  assert.equal(await recordPaymentConversionForPayment("rub-payment"), "FAILED");
+  assert.equal(saved.originalCurrency, "rub"); assert.equal(saved.currencyNormalizationRequired, true);
+  assert.equal(status.error, "CURRENCY_NORMALIZATION_REQUIRED");
+});

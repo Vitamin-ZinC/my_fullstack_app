@@ -1,4 +1,5 @@
 "use client";
+import { StarterBundleOffer } from "@/components/StarterBundleOffer";
 import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 
 
@@ -44,7 +45,7 @@ export default function LandingPage() {
   useUiLocale();
   const text = useSiteText();
   const landing = text.landing.v2;
-  const [reportPriceLabel, setReportPriceLabel] = useState("$3");
+  const [reportPriceLabel, setReportPriceLabel] = useState("...");
   const [habitPriceLabel, setHabitPriceLabel] = useState("$8");
   const [habitTrialDays, setHabitTrialDays] = useState(14);
 
@@ -56,7 +57,7 @@ export default function LandingPage() {
         if (!cancelled) setReportPriceLabel(config.priceLabel);
       })
       .catch(() => {
-        if (!cancelled) setReportPriceLabel("$3");
+        if (!cancelled) setReportPriceLabel("...");
       });
 
     api.habitConfig()
@@ -157,6 +158,7 @@ export default function LandingPage() {
           </div>
         </section>
 
+        <div className="landing-v2-container"><StarterBundleOffer /></div>
         <section id="privacy-security" className="landing-v2-security">
           <span id="security" className="landing-security-anchor" aria-hidden="true" />
           <div className="landing-v2-container landing-v2-security-inner">

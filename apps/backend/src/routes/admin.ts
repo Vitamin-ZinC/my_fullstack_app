@@ -4,6 +4,7 @@ import { validateSiteContent } from "@levelup/contracts";
 import { env } from "../env.js";
 import { createAdminSessionToken, requireAdmin, verifyAdminPassword, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
+import { STARTER_BUNDLE_KEY, starterBundleSchema } from "../services/starterBundle.js";
 import { validatePhotoBuffer } from "../services/imageValidation.js";
 import { createImageUploadKey, writeUploadBuffer } from "../services/media.js";
 import { HABIT_ASSISTANT_AVATAR_URL_KEY } from "../services/pricing.js";
@@ -425,6 +426,9 @@ export async function adminRoutes(app: FastifyInstance) {
   app.put("/api/admin/settings/:key", async (request, reply) => {
     const params = z.object({ key: z.string().min(1).max(120) }).parse(request.params);
     const body = settingSchema.parse(request.body);
+    if (params.key === STARTER_BUNDLE_KEY && !starterBundleSchema.safeParse(body.value).success) {
+      return reply.code(400).send({ error: "Invalid starter bundle configuration" });
+    }
     if (/^site_texts_(ru|en)$/.test(params.key)) {
       const issue = validateSiteContent(body.value);
       if (issue) return reply.code(400).send({ error: issue });

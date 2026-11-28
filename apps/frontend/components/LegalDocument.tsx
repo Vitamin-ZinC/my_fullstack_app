@@ -17,7 +17,7 @@ export function LegalDocument({ document: originalDocument }: { document: LegalD
   const locale = useUiLocale();
   const document = localizeStaticText(originalDocument, locale);
   const [values, setValues] = useState<LegalValues>({
-    reportPrice: "$3",
+    reportPrice: "...",
     habitPrice: "$8"
   });
 

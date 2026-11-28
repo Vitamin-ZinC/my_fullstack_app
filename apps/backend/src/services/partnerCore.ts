@@ -31,6 +31,8 @@ type PartnerCoreConversionRequest = {
   ipHash?: string;
   eventType?: string;
   paymentAmountCents?: number;
+  currencyNormalizationRequired?: boolean;
+  originalCurrency?: string;
   idempotencyKey: string;
 };
 
@@ -960,6 +962,11 @@ async function recordPartnerConversionEvent(input: {
     }
   });
 
+  if (input.payload.currencyNormalizationRequired) {
+    await prisma.partnerEvent.update({ where: { idempotencyKey: input.payload.idempotencyKey },
+      data: { status: "FAILED", error: "CURRENCY_NORMALIZATION_REQUIRED" } });
+    return { status: "FAILED" };
+  }
   const client = partnerCoreClient();
   if (!client || !input.payload.programId) {
     await prisma.partnerEvent.update({
@@ -1278,6 +1285,7 @@ export async function recordPaymentConversionForPayment(paymentId: string) {
     referralCode: attribution.referralCode,
     customerRef: hashSubject(payment.userId),
     paymentAmountCents: payment.amount,
+    ...(payment.currency?.toLowerCase() === "rub" ? { originalCurrency: "rub", currencyNormalizationRequired: true } : {}),
     occurredAt: payment.paidAt?.toISOString(),
     idempotencyKey: `orken:invoice:${externalInvoiceId}:affiliate`
   };
@@ -1465,6 +1473,7 @@ export async function retryPartnerCoreEvents(limit = 25) {
     where: {
       type: { in: ["SIGNUP", "PAYMENT", "REFUND", "CUSTOMER_BONUS"] },
       attempts: { lt: 8 },
+      AND: [{ OR: [{ error: null }, { error: { not: "CURRENCY_NORMALIZATION_REQUIRED" } }] }],
       OR: [
         { status: "FAILED" },
         { status: "PENDING", updatedAt: { lt: stalePendingCutoff } }
@@ -1523,6 +1532,7 @@ export async function retryPartnerCoreEvents(limit = 25) {
 }
 
 function dispatchStoredPartnerCoreEvent(client: PartnerCoreServiceClient, type: PartnerEventType, payload: Record<string, unknown>) {
+  if (payload.currencyNormalizationRequired) throw new Error("CURRENCY_NORMALIZATION_REQUIRED");
   if (type === "SIGNUP" || type === "PAYMENT") {
     return client.recordConversion(payload as PartnerCoreConversionRequest);
   }

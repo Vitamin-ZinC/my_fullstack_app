@@ -115,7 +115,7 @@ export default function PayPage() {
       <div className="card secure-payment-note">
         <div className="secure-copy">
           <Lock size={15} />
-          <span>{text.secureCopy}</span>
+          <span>{en ? "Payment details are handled by the selected payment provider. ORKEN does not store your card number or CVC." : "Платёжные данные обрабатывает выбранный платёжный провайдер. ORKEN не хранит номер карты и CVC."}</span>
         </div>
       </div>
 

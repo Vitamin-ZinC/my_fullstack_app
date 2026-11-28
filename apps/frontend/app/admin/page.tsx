@@ -1548,7 +1548,7 @@ export function AdminConsole({ section }: { section: AdminSection }) {
             </div>
           </section>}
 
-          {section === "commercial" && <StarterBundleSettings key={JSON.stringify(settings.find(item => item.key === "starter_bundle")?.value)} settings={settings} onSaved={refresh} />}
+          {section === "commercial" && <StarterBundleSettings settings={settings} onSaved={refresh} />}
           {section === "commercial" && <section id="admin-pricing" className="card stack admin-section-card">
             <div>
               <h2>{adminText.priceTitle}</h2>

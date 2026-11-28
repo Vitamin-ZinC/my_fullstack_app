@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AppSetting, StarterBundleConfig } from "@levelup/contracts";
 import { adminApi } from "@/lib/api";
 import { useUiLocale } from "@/lib/locale";
@@ -12,6 +12,7 @@ export function StarterBundleSettings({ settings, onSaved }: { settings: AppSett
   const [form, setForm] = useState(initial ?? { enabled: true, nameRu: "Пакет ORKEN", nameEn: "ORKEN bundle", amountEur: 1200, amountRub: 100000, navigatorMonths: 3, repeatDiagnostics: 1 });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  useEffect(() => { if (initial) setForm(initial); }, [initial]);
   async function save(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setMessage("");
     try {

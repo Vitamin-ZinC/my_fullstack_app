@@ -26,6 +26,7 @@ export default function PayPage() {
   const [config, setConfig] = useState<PaymentConfigResponse | null>(null);
   const [bundleAccess, setBundleAccess] = useState<StarterBundleAccess | null>(null);
   const [currency, setCurrency] = useState<"eur" | "rub">("eur");
+  const [pendingOrder, setPendingOrder] = useState<Awaited<ReturnType<typeof api.getPaymentOrder>>["order"]>(null);
 
   useEffect(() => {
     restoreSessionFromUrl();
@@ -40,17 +41,18 @@ export default function PayPage() {
         if (!cancelled) { setPriceLabel(null); setPriceFailed(true); }
       });
     api.getBundleAccess().then(value => { if (!cancelled) setBundleAccess(value); }).catch(() => {});
+    api.getPaymentOrder(analysisId).then(value => { if (!cancelled) setPendingOrder(value.order); }).catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [priceAttempt]);
+  }, [priceAttempt, analysisId]);
 
-  async function createCheckout(product: "REPORT" | "STARTER" = "REPORT") {
+  async function createCheckout(product: "REPORT" | "STARTER" = "REPORT", checkoutCurrency: "eur" | "rub" = currency) {
     setBusy(true);
     setMessage("");
     const normalizedPromoCode = promoCode.trim();
     try {
-      const session = await api.createCheckoutSession(analysisId, product === "REPORT" ? normalizedPromoCode : undefined, product, product === "STARTER" ? currency : undefined);
+      const session = await api.createCheckoutSession(analysisId, product === "REPORT" ? normalizedPromoCode : undefined, product, product === "STARTER" ? checkoutCurrency : undefined);
       if (session.amount === 0) setMessage(text.openedByPromo);
       window.location.assign(session.url);
     } catch (reason) {
@@ -74,9 +76,9 @@ export default function PayPage() {
       <p className="muted flow-copy">{text.subtitle}</p>
 
       <div className="payment-price-card card cyan-border">
-        <div className="ub cyan">{priceLabel ?? (priceFailed ? text.priceUnavailable : text.priceLoading)}</div>
+        <div className="ub cyan">{pendingOrder?.priceLabel ?? priceLabel ?? (priceFailed ? text.priceUnavailable : text.priceLoading)}</div>
         {priceFailed && <button type="button" className="button secondary" onClick={() => setPriceAttempt(value => value + 1)}><RefreshCw size={16} />{text.retryPrice}</button>}
-        <p className="muted">{en ? "One full report. Stripe: cards issued outside Russia and Belarus." : "Один полный отчёт. Stripe: карты, выпущенные вне России и Беларуси."}</p>
+        <p className="muted">{pendingOrder?.productCode === "STARTER" ? (en ? "Your existing bundle order. Price and contents are reserved." : "Ваш ранее созданный пакет. Цена и состав зафиксированы.") : (en ? "One full report. Stripe: cards issued outside Russia and Belarus." : "Один полный отчёт. Stripe: карты, выпущенные вне России и Беларуси.")}</p>
       </div>
 
       <div className="card">
@@ -105,7 +107,7 @@ export default function PayPage() {
             value={promoCode}
             onChange={(event) => setPromoCode(event.target.value.toUpperCase())}
             placeholder={text.promoPlaceholder}
-            disabled={!mounted || busy}
+            disabled={!mounted || busy || Boolean(pendingOrder)}
             autoComplete="off"
           />
         </label>
@@ -119,15 +121,21 @@ export default function PayPage() {
         </div>
       </div>
 
-      <button className="button" data-testid="checkout-button" onClick={() => createCheckout()} disabled={!mounted || busy || !priceLabel}>
+      {!pendingOrder && <button className="button" data-testid="checkout-button" onClick={() => createCheckout()} disabled={!mounted || busy || !priceLabel}>
         <CreditCard size={18} /> {busy ? text.busy : `${en ? "Open full report" : "Открыть полный отчёт"} · ${priceLabel ?? ""}`}
-      </button>
-      {Boolean(bundleAccess?.remainingDiagnostics) && <section className="card stack cyan-border" data-testid="included-diagnostic">
+      </button>}
+      {pendingOrder && <section className="card stack cyan-border" data-testid="resume-payment">
+        <h2>{en ? "Continue your payment" : "Продолжить оплату"}</h2>
+        <p>{pendingOrder.bundleName ?? (en ? "Full report" : "Полный отчёт")} · {pendingOrder.priceLabel}</p>
+        {pendingOrder.productCode === "STARTER" && <p>{en ? "Navigator months / repeat diagnostics" : "Месяцев Навигатора / повторных диагностик"}: {pendingOrder.navigatorMonths} / {pendingOrder.repeatDiagnostics}</p>}
+        <button className="button" disabled={busy} onClick={() => createCheckout(pendingOrder.productCode === "STARTER" ? "STARTER" : "REPORT", pendingOrder.currency === "rub" ? "rub" : "eur")}>{en ? "Resume existing checkout" : "Вернуться к созданной оплате"}</button>
+      </section>}
+      {!pendingOrder && Boolean(bundleAccess?.remainingDiagnostics) && <section className="card stack cyan-border" data-testid="included-diagnostic">
         <h2>{en ? "Included repeat diagnostic" : "Повторная диагностика из пакета"}</h2>
         <p>{en ? "Available" : "Доступно"}: {bundleAccess?.remainingDiagnostics}</p>
         <button className="button" disabled={busy} onClick={claimIncludedReport}>{en ? "Use included diagnostic" : "Использовать диагностику из пакета"}</button>
       </section>}
-      {config?.starterBundle?.enabled && <section className="card stack cyan-border" data-testid="starter-bundle">
+      {!pendingOrder && config?.starterBundle?.enabled && <section className="card stack cyan-border" data-testid="starter-bundle">
         <h2>{en ? config.starterBundle.nameEn : config.starterBundle.nameRu}</h2>
         <ul>
           <li>{en ? "Full report for this diagnostic" : "Полный отчёт по этой диагностике"}</li>

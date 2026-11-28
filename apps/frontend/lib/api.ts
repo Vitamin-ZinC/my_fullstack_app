@@ -625,6 +625,7 @@ export const api = {
     body: JSON.stringify({ email })
   }),
   getPaymentConfig: () => request<PaymentConfigResponse>("/api/payments/config"),
+  getPaymentOrder: (analysisId: string) => request<{ order: { productCode: string; currency: string; priceLabel: string; bundleName: string | null; navigatorMonths: number; repeatDiagnostics: number } | null }>(`/api/payments/order/${encodeURIComponent(analysisId)}`),
   getBundleAccess: () => request<StarterBundleAccess>("/api/payments/bundle-access"),
   claimBundleReport: (analysisId: string) => request<{ url: string }>("/api/payments/claim-bundle-report", {
     method: "POST", body: JSON.stringify({ analysisId })

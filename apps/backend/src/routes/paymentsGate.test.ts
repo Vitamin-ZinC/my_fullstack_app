@@ -83,6 +83,24 @@ test("bundle purchases and included diagnostic claims require a durable user acc
   assert.equal((await app.inject({ method: "POST", url: "/api/payments/claim-bundle-report", headers, payload: { analysisId: "analysis" } })).statusCode, 401);
 });
 
+test("pending checkout quotes are account scoped and retain the purchased bundle fields", async t => {
+  const app = Fastify(); t.after(() => app.close()); await app.register(paymentRoutes);
+  assert.equal((await app.inject({ method: "GET", url: "/api/payments/order/analysis" })).statusCode, 401);
+  stub(t, prisma.session, "findFirst", async () => ({ id: "session", userId: "user", guestToken: "synthetic", locale: "ru" }));
+  let owned = true;
+  stub(t, prisma.analysis, "findFirst", async (args: any) => {
+    assert.equal(args.where.OR[1].userId, "user");
+    return owned ? { payment: { productCode: "STARTER", status: "PENDING", amount: 100000, currency: "rub", bundleName: "Reserved", bundleNavigatorMonths: 3, bundleRepeatCredits: 1 } } : null;
+  });
+  const headers = { "x-guest-token": "synthetic" };
+  const response = await app.inject({ method: "GET", url: "/api/payments/order/analysis", headers });
+  assert.equal(response.statusCode, 200); assert.equal(response.json().order.navigatorMonths, 3);
+  assert.equal(response.json().order.bundleName, "Reserved");
+  assert.equal(response.json().order.gateCheckoutId, undefined);
+  owned = false;
+  assert.equal((await app.inject({ method: "GET", url: "/api/payments/order/other", headers })).statusCode, 404);
+});
+
 test("report fulfillment binds the signed callback to one order and counts replays once", async (t) => {
   const app = Fastify();
   t.after(() => app.close());

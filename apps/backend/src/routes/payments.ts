@@ -54,6 +54,18 @@ export async function paymentRoutes(app: FastifyInstance) {
     return getStarterBundleAccess(session.userId);
   });
 
+  app.get("/api/payments/order/:analysisId", async (request, reply) => {
+    const { analysisId } = request.params as { analysisId: string };
+    const access = await requireAnalysisAccess(request, reply, analysisId);
+    if (!access) return;
+    const payment = access.analysis.payment;
+    if (!payment || payment.status !== "PENDING") return { order: null };
+    return { order: {
+      productCode: payment.productCode, currency: payment.currency, priceLabel: formatPriceLabel(payment.amount, payment.currency),
+      bundleName: payment.bundleName, navigatorMonths: payment.bundleNavigatorMonths, repeatDiagnostics: payment.bundleRepeatCredits
+    } };
+  });
+
   app.post("/api/payments/claim-bundle-report", async (request, reply) => {
     const body = z.object({ analysisId: z.string().min(1) }).parse(request.body);
     const access = await requireAnalysisAccess(request, reply, body.analysisId);

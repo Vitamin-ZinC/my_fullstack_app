@@ -6,7 +6,9 @@
 - Report defaults: EUR 5, Stripe card checkout.
 - Bundle defaults: EUR 12 or RUB 1,000, one full initial report, three calendar months of Navigator, one repeat full diagnostic during access.
 - `starter_bundle` is one validated AppSetting object. Amounts are integers in cents/kopecks; months, repeat count, names and availability are editable.
-- All bundle purchases are one-time BetaTransfer checkouts. No recurring billing is created. Existing Stripe subscriptions are not cancelled.
+- All bundle purchases are one-time. New EUR bundle orders use Stripe cards; new RUB bundle orders use the local BetaTransfer flow. No recurring billing is created. Existing Stripe subscriptions are not cancelled.
+- Public offers show the EUR price and describe the included diagnostic in plain language. The payment screen selects by card issuer country, not provider or currency. Do not promise acceptance for every card; Belarusian cards have not been confirmed.
+- The requested bundle is carried as `?offer=bundle` through diagnostics, sign-in and the payment return. A pending order takes precedence and preserves its original provider and price. Legacy bundle orders without a provider snapshot still use the original BetaTransfer request, including its cancel URL.
 - Payment methods depend on Gate merchant country/currency/amount limits. The hosted checkout displays local conversion and the final quote; do not advertise universal card acceptance.
 
 ## Entitlements and invariants

@@ -72,3 +72,19 @@ test("bundle checkout is one-time BetaTransfer and retains the local RUB quote",
   });
   await createReportGateCheckout({ id: "bundle", analysisId: "analysis", amount: 100000, currency: "rub", productCode: "STARTER", bundleName: "Purchased bundle" }, "test-key");
 });
+
+test("new EUR bundles use Stripe, while legacy EUR bundles retain the original Gate request", async t => {
+  const id = randomUUID();
+  const calls: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    calls.push(JSON.parse(String(options.body)));
+    return Response.json({ id, url: `https://pay.enchantstartup.com/checkout/${id}`, amount: 1200, currency: "eur", metadata: { callback_contract: "payment_gate_signed_v1" } });
+  });
+  const bundle = { id: "bundle", analysisId: "analysis", amount: 1200, currency: "eur", productCode: "STARTER" };
+  await createReportGateCheckout({ ...bundle, gateProvider: "stripe" }, "test-key");
+  await createReportGateCheckout(bundle, "test-key");
+  assert.deepEqual(calls.map(c => [c.provider, c.payment_method, c.mode, c.cancel_url]), [
+    ["stripe", "card", "payment", "https://orken.life/pay/analysis?offer=bundle"],
+    ["betatransfer", "betatransfer", "payment", "https://orken.life/pay/analysis"]
+  ]);
+});

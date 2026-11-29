@@ -29,7 +29,7 @@ test("checkout freezes bundle composition and currency, retries one Gate order a
   t.mock.method(globalThis, "fetch", async (_url: any, options: any) => {
     calls++; const body = JSON.parse(options.body);
     assert.equal(body.mode, "payment");
-    assert.equal(body.provider, payment.productCode === "STARTER" ? "betatransfer" : "stripe");
+    assert.equal(body.provider, payment.productCode === "STARTER" && payment.currency === "rub" ? "betatransfer" : "stripe");
     const id = randomUUID();
     return Response.json({ id, url: `https://pay.enchantstartup.com/checkout/${id}`, amount: payment.amount, currency: payment.currency, metadata: { callback_contract: "payment_gate_signed_v1" } });
   });
@@ -43,6 +43,12 @@ test("checkout freezes bundle composition and currency, retries one Gate order a
   assert.equal(payment.bundleNavigatorMonths, 3); assert.equal(payment.bundleRepeatCredits, 1); assert.equal(payment.bundleBaseEurAmount, 1200); assert.equal(calls, 1);
   payment = null;
   assert.equal((await send("REPORT", "eur")).json().amount, 500); assert.equal(calls, 2);
+  payment = null;
+  assert.equal((await send("STARTER", "eur")).json().amount, 9900);
+  assert.equal(payment.gateProvider, "stripe");
+  assert.equal(payment.bundleNavigatorMonths, 6);
+  assert.equal((await send("STARTER", "rub")).statusCode, 409);
+  assert.equal((await send("STARTER", "eur")).json().amount, 9900); assert.equal(calls, 3);
 });
 
 test("bundle fulfillment rejects a wrong provider and grants the purchased snapshot exactly once", async t => {
@@ -70,6 +76,13 @@ test("bundle fulfillment rejects a wrong provider and grants the purchased snaps
   assert.equal((await send({ provider: "stripe", event_type: "checkout.session.completed", status: "paid" })).statusCode, 409);
   assert.equal((await send()).statusCode, 200); assert.equal((await send()).statusCode, 200);
   assert.equal(activations, 1); assert.equal(payment.bundleRepeatUsed, 0);
+  assert.equal(payment.bundleAccessEndsAt.toISOString(), "2027-02-28T12:00:00.000Z");
+  Object.assign(payment, { gateProvider: "stripe", gateCheckoutId: randomUUID(), status: "PENDING", amount: 1200, currency: "eur" });
+  assert.equal((await send({ amount: 1200, currency: "eur" })).statusCode, 409);
+  const stripePaid = { provider: "stripe", event_type: "checkout.session.completed", status: "paid", amount: 1200, currency: "eur" };
+  assert.equal((await send(stripePaid)).statusCode, 200);
+  assert.equal((await send(stripePaid)).statusCode, 200);
+  assert.equal(payment.status, "SUCCEEDED"); assert.equal(activations, 2);
   assert.equal(payment.bundleAccessEndsAt.toISOString(), "2027-02-28T12:00:00.000Z");
 });
 

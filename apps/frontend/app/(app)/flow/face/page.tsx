@@ -7,6 +7,7 @@ import type { ChangeEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { api, getAnalysisDraft, uploadMedia } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
+import { withSelectedBundle } from "@/lib/bundleOffer";
 
 type FaceMetrics = {
   brightness: number;
@@ -187,7 +188,7 @@ export default function FacePage() {
     try {
       window.sessionStorage.setItem("levelup_ikigai_answers", JSON.stringify(ikigaiAnswers));
       await api.confirmAnalysis(draft.analysisId, ikigaiAnswers, getStoredVoiceMetrics());
-      window.location.assign("/flow/analysis");
+      window.location.assign(withSelectedBundle("/flow/analysis"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : uiText("Не удалось запустить анализ"));
     } finally {

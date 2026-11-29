@@ -5,15 +5,21 @@ import { AudioLines, ScanFace, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, getAnalysisDraft } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
+import { bundleBenefits, withSelectedBundle } from "@/lib/bundleOffer";
+import { useUiLocale } from "@/lib/locale";
+import type { PaymentConfigResponse } from "@levelup/contracts";
 
 export default function DiagnosticStartPage() {
   const text = useSiteText();
   const copy = text.flow.start;
-  const [price, setPrice] = useState<string | null>(null);
+  const en = useUiLocale() === "en";
+  const [config, setConfig] = useState<PaymentConfigResponse | null>(null);
+  const [bundleSelected, setBundleSelected] = useState(false);
   const [resume, setResume] = useState("");
   useEffect(() => {
     let active = true;
-    api.getPaymentConfig().then(config => { if (active) setPrice(config.priceLabel); }).catch(() => undefined);
+    setBundleSelected(withSelectedBundle("/flow/voice") !== "/flow/voice");
+    api.getPaymentConfig().then(value => { if (active) setConfig(value); }).catch(() => undefined);
     try {
       const draft = getAnalysisDraft();
       if (draft) {
@@ -42,13 +48,18 @@ export default function DiagnosticStartPage() {
     <section className="diagnostic-start-results" aria-labelledby="diagnostic-result-title">
       <h2 id="diagnostic-result-title">{copy.resultTitle}</h2>
       <p>{copy.free}</p>
-      <h3>{price ? copy.premium.replace("{price}", price) : text.report.payment.title}</h3>
-      <p>{copy.premiumCopy}</p>
+      {bundleSelected ? (config?.starterBundle?.enabled && <>
+        <h3>{en ? config.starterBundle.nameEn : config.starterBundle.nameRu} · {config.starterBundle.eurLabel}</h3>
+        <ul className="bundle-benefits">{bundleBenefits(config.starterBundle.navigatorMonths, config.starterBundle.repeatDiagnostics, en).map(item => <li key={item}>{item}</li>)}</ul>
+      </>) : <>
+        <h3>{config ? copy.premium.replace("{price}", config.priceLabel) : text.report.payment.title}</h3>
+        <p>{copy.premiumCopy}</p>
+      </>}
     </section>
     <p className="muted" data-testid="diagnostic-consent-note">{consentParts.map((part, index) => index % 2
       ? <Link key={index} href={/^(Оферт|Terms)/iu.test(part) ? "/offer" : "/privacy"}>{part}</Link>
       : part)}</p>
-    <Link className="button" data-testid="diagnostic-begin" href="/flow/voice">{copy.begin}</Link>
-    {resume && <Link className="button secondary" href={resume}>{copy.resume}</Link>}
+    <Link className="button" data-testid="diagnostic-begin" href={bundleSelected ? withSelectedBundle("/flow/voice") : "/flow/voice"}>{copy.begin}</Link>
+    {resume && <Link className="button secondary" href={bundleSelected ? withSelectedBundle(resume) : resume}>{copy.resume}</Link>}
   </article>;
 }

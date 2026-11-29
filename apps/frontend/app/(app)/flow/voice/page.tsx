@@ -6,6 +6,7 @@ import { ExternalLink, FileAudio, Mic, RotateCcw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, storeAnalysisDraft, uploadMedia } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
+import { withSelectedBundle } from "@/lib/bundleOffer";
 
 type VoiceMetrics = {
   duration: number;
@@ -394,7 +395,7 @@ export default function VoicePage() {
       )}
       {done && (
         <>
-          <button className="button" data-testid="voice-next-link" onClick={() => window.location.assign("/flow/face")} disabled={!canContinue}>{text.next}</button>
+          <button className="button" data-testid="voice-next-link" onClick={() => window.location.assign(withSelectedBundle("/flow/face"))} disabled={!canContinue}>{text.next}</button>
           <button className="button secondary" data-testid="voice-reset-button" onClick={() => resetRecording()} disabled={uploading}>
             <RotateCcw size={18} /> {text.reset}
           </button>

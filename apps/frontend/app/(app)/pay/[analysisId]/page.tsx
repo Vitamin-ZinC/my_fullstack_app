@@ -1,13 +1,14 @@
 "use client";
-import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
+import { uiText, useUiLocale } from "@/lib/locale";
 
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { CreditCard, Lock, Percent, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
+import { bundleBenefits, bundleOfferQuery } from "@/lib/bundleOffer";
 import type { PaymentConfigResponse, StarterBundleAccess } from "@levelup/contracts";
 
 export default function PayPage() {
@@ -16,9 +17,9 @@ export default function PayPage() {
   const siteText = useSiteText();
   const text = siteText.report.payment;
   const { analysisId } = useParams<{ analysisId: string }>();
+  const bundleSelected = useSearchParams().get("offer") === "bundle";
   const [promoCode, setPromoCode] = useState("");
   const [message, setMessage] = useState("");
-  const [priceLabel, setPriceLabel] = useState<string | null>(null);
   const [priceFailed, setPriceFailed] = useState(false);
   const [priceAttempt, setPriceAttempt] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -27,6 +28,9 @@ export default function PayPage() {
   const [bundleAccess, setBundleAccess] = useState<StarterBundleAccess | null>(null);
   const [currency, setCurrency] = useState<"eur" | "rub">("eur");
   const [pendingOrder, setPendingOrder] = useState<Awaited<ReturnType<typeof api.getPaymentOrder>>["order"]>(null);
+  const bundle = config?.starterBundle;
+  const priceLabel = config?.priceLabel;
+  const payPath = `/pay/${analysisId}`;
 
   useEffect(() => {
     restoreSessionFromUrl();
@@ -35,10 +39,10 @@ export default function PayPage() {
     setPriceFailed(false);
     api.getPaymentConfig()
       .then((config) => {
-        if (!cancelled) { setPriceLabel(config.priceLabel); setConfig(config); }
+        if (!cancelled) setConfig(config);
       })
       .catch(() => {
-        if (!cancelled) { setPriceLabel(null); setPriceFailed(true); }
+        if (!cancelled) { setConfig(null); setPriceFailed(true); }
       });
     api.getBundleAccess().then(value => { if (!cancelled) setBundleAccess(value); }).catch(() => {});
     api.getPaymentOrder(analysisId).then(value => { if (!cancelled) setPendingOrder(value.order); }).catch(() => {});
@@ -52,11 +56,14 @@ export default function PayPage() {
     setMessage("");
     const normalizedPromoCode = promoCode.trim();
     try {
-      const session = await api.createCheckoutSession(analysisId, product === "REPORT" ? normalizedPromoCode : undefined, product, product === "STARTER" ? checkoutCurrency : undefined);
+      const session = await api.createCheckoutSession(analysisId, product === "REPORT" && !pendingOrder ? normalizedPromoCode : undefined, product, product === "STARTER" ? checkoutCurrency : undefined);
       if (session.amount === 0) setMessage(text.openedByPromo);
       window.location.assign(session.url);
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : text.startFailed);
+      if (product === "STARTER") {
+        setMessage(en ? "Could not open payment. Please try again." : "Не удалось открыть оплату. Попробуйте ещё раз.");
+      } else setMessage(reason instanceof Error ? reason.message : text.startFailed);
+      api.getPaymentOrder(analysisId).then(value => setPendingOrder(value.order)).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -72,15 +79,20 @@ export default function PayPage() {
   return (
     <div className="flow-inner" data-testid="payment-page">
       <div className="ub very-muted analysis-kicker">{text.eyebrow}</div>
-      <h1 className="ub flow-title">{text.title}</h1>
-      <p className="muted flow-copy">{text.subtitle}</p>
+      <h1 className="ub flow-title">{pendingOrder
+        ? (en ? "Continue payment" : "Продолжить оплату")
+        : bundleSelected ? (bundle ? en ? bundle.nameEn : bundle.nameRu : en ? "ORKEN bundle" : "Пакет ORKEN") : text.title}</h1>
 
-      <div className="payment-price-card card cyan-border">
-        <div className="ub cyan">{pendingOrder?.priceLabel ?? priceLabel ?? (priceFailed ? text.priceUnavailable : text.priceLoading)}</div>
+      {!pendingOrder && !config && <div className="payment-price-card card" role="status">
+        {priceFailed ? text.priceUnavailable : text.priceLoading}
         {priceFailed && <button type="button" className="button secondary" onClick={() => setPriceAttempt(value => value + 1)}><RefreshCw size={16} />{text.retryPrice}</button>}
-        <p className="muted">{pendingOrder?.productCode === "STARTER" ? (en ? "Your existing bundle order. Price and contents are reserved." : "Ваш ранее созданный пакет. Цена и состав зафиксированы.") : (en ? "One full report. Stripe: cards issued outside Russia and Belarus." : "Один полный отчёт. Stripe: карты, выпущенные вне России и Беларуси.")}</p>
-      </div>
+      </div>}
 
+      {!pendingOrder && !bundleSelected && config && <>
+      <div className="payment-price-card card cyan-border">
+        <div className="ub cyan">{priceLabel}</div>
+        <p className="muted">{en ? "One full report. For cards issued outside Russia and Belarus." : "Один полный отчёт. Для карт, выпущенных за пределами России и Беларуси."}</p>
+      </div>
       <div className="card">
         <div className="ub muted instruction-title">{text.compareTitle}</div>
         <div className="compare-table">
@@ -111,23 +123,17 @@ export default function PayPage() {
             autoComplete="off"
           />
         </label>
-        <p className="muted">{text.promoHint}</p>
+        <p className="muted">{en ? "A code that covers the full price unlocks the report without payment." : "Если промокод покрывает всю стоимость, отчёт откроется без оплаты."}</p>
       </div>
 
-      <div className="card secure-payment-note">
-        <div className="secure-copy">
-          <Lock size={15} />
-          <span>{en ? "Payment details are handled by the selected payment provider. ORKEN does not store your card number or CVC." : "Платёжные данные обрабатывает выбранный платёжный провайдер. ORKEN не хранит номер карты и CVC."}</span>
-        </div>
-      </div>
-
-      {!pendingOrder && <button className="button" data-testid="checkout-button" onClick={() => createCheckout()} disabled={!mounted || busy || !priceLabel}>
+      </>}
+      {!pendingOrder && !bundleSelected &&
+      <button className="button" data-testid="checkout-button" onClick={() => createCheckout()} disabled={!mounted || busy || !priceLabel}>
         <CreditCard size={18} /> {busy ? text.busy : `${en ? "Open full report" : "Открыть полный отчёт"} · ${priceLabel ?? ""}`}
       </button>}
       {pendingOrder && <section className="card stack cyan-border" data-testid="resume-payment">
-        <h2>{en ? "Continue your payment" : "Продолжить оплату"}</h2>
         <p>{pendingOrder.bundleName ?? (en ? "Full report" : "Полный отчёт")} · {pendingOrder.priceLabel}</p>
-        {pendingOrder.productCode === "STARTER" && <p>{en ? "Navigator months / repeat diagnostics" : "Месяцев Навигатора / повторных диагностик"}: {pendingOrder.navigatorMonths} / {pendingOrder.repeatDiagnostics}</p>}
+        {pendingOrder.productCode === "STARTER" && <ul className="bundle-benefits">{bundleBenefits(pendingOrder.navigatorMonths, pendingOrder.repeatDiagnostics, en).map(item => <li key={item}>{item}</li>)}</ul>}
         <button className="button" disabled={busy} onClick={() => createCheckout(pendingOrder.productCode === "STARTER" ? "STARTER" : "REPORT", pendingOrder.currency === "rub" ? "rub" : "eur")}>{en ? "Resume existing checkout" : "Вернуться к созданной оплате"}</button>
       </section>}
       {!pendingOrder && Boolean(bundleAccess?.remainingDiagnostics) && <section className="card stack cyan-border" data-testid="included-diagnostic">
@@ -135,28 +141,30 @@ export default function PayPage() {
         <p>{en ? "Available" : "Доступно"}: {bundleAccess?.remainingDiagnostics}</p>
         <button className="button" disabled={busy} onClick={claimIncludedReport}>{en ? "Use included diagnostic" : "Использовать диагностику из пакета"}</button>
       </section>}
-      {!pendingOrder && config?.starterBundle?.enabled && <section className="card stack cyan-border" data-testid="starter-bundle">
-        <h2>{en ? config.starterBundle.nameEn : config.starterBundle.nameRu}</h2>
-        <ul>
-          <li>{en ? "Full report for this diagnostic" : "Полный отчёт по этой диагностике"}</li>
-          <li>{en ? "Navigator access, months" : "Доступ к Навигатору, месяцев"}: {config.starterBundle.navigatorMonths}</li>
-          <li>{en ? "Repeat full diagnostics during access" : "Повторные полные диагностики в период доступа"}: {config.starterBundle.repeatDiagnostics}</li>
-        </ul>
-        <label className="stack"><span>{en ? "Payment currency" : "Валюта оплаты"}</span>
-          <select className="input" value={currency} disabled={busy} onChange={event => setCurrency(event.target.value as "eur" | "rub")}>
-            <option value="eur">{config.starterBundle.eurLabel}</option><option value="rub">{config.starterBundle.rubLabel}</option>
-          </select>
-        </label>
-        <p className="muted">{en ? "One-time BetaTransfer payment, no automatic renewal. Available worldwide where supported by the payment provider. Methods, limits, local-currency conversion and the final amount are shown at checkout." : "Разовая оплата через BetaTransfer, без автопродления. Пакет доступен не только в России. Способы оплаты, ограничения, конвертация в местную валюту и итоговая сумма показываются на платёжной странице."}</p>
+      {!pendingOrder && bundleSelected && bundle?.enabled && <section className="card stack cyan-border" data-testid="starter-bundle">
+        <h2 className="cyan">{bundle.eurLabel}</h2>
+        <ul className="bundle-benefits">{bundleBenefits(bundle.navigatorMonths, bundle.repeatDiagnostics, en).map(item => <li key={item}>{item}</li>)}</ul>
+        <p className="muted">{en ? "One-time payment. No automatic renewal." : "Разовая оплата. Без автопродления."}</p>
+        {bundleAccess?.authenticated && <fieldset className="bundle-card-choice" disabled={busy}>
+          <legend>{en ? "Where was your card issued?" : "Где выпущена ваша карта?"}</legend>
+          <label><input type="radio" name="card-region" value="eur" checked={currency === "eur"} onChange={() => setCurrency("eur")} />{en ? "Outside Russia and Belarus" : "За пределами России и Беларуси"}</label>
+          <label><input type="radio" name="card-region" value="rub" checked={currency === "rub"} onChange={() => setCurrency("rub")} />{en ? "Russia or Belarus" : "Россия или Беларусь"}</label>
+        </fieldset>}
+        {bundleAccess?.authenticated && currency === "rub" && <p className="muted">{en ? "Available banks and the final amount are shown before you pay. Belarusian cards are not yet confirmed." : "Доступные банки и итоговая сумма будут показаны до оплаты. Приём карт Беларуси пока не подтверждён."}</p>}
         {bundleAccess?.authenticated
-          ? <button className="button" disabled={busy || !config.starterBundle.checkoutAvailable} onClick={() => createCheckout("STARTER")}>{en ? "Buy bundle" : "Купить пакет"} · {currency === "eur" ? config.starterBundle.eurLabel : config.starterBundle.rubLabel}</button>
-          : <Link className="button secondary" href={`/login?next=${encodeURIComponent(`/pay/${analysisId}`)}`}>{en ? "Sign in to buy the bundle" : "Войти для покупки пакета"}</Link>}
-        {!config.starterBundle.checkoutAvailable && <p role="status">{en ? "Bundle payments are temporarily unavailable." : "Оплата пакета временно недоступна."}</p>}
+          ? <button className="button" disabled={busy || !bundle.checkoutAvailable} onClick={() => createCheckout("STARTER")}><CreditCard size={18} />{busy ? text.busy : (en ? "Continue to payment" : "Перейти к оплате")}</button>
+          : <Link className="button" href={`/login?next=${encodeURIComponent(payPath + bundleOfferQuery)}`}>{en ? "Sign in to buy the bundle" : "Войти для покупки пакета"}</Link>}
+        {!bundle.checkoutAvailable && <p role="status">{en ? "Bundle payments are temporarily unavailable." : "Оплата пакета временно недоступна."}</p>}
       </section>}
+      {!pendingOrder && bundleSelected && config && !bundle?.enabled && <p role="status">{en ? "The bundle is currently unavailable." : "Пакет сейчас недоступен."}</p>}
+      <div className="secure-copy muted"><Lock size={15} /><span>{en ? "ORKEN does not store your card details." : "ORKEN не хранит данные вашей карты."}</span></div>
       <p className="legal-inline-links">
         {uiText(" Нажимая кнопку оплаты, вы принимаете ")}<Link href="/offer" target="_blank">{uiText("публичную оферту")}</Link> {uiText(" и соглашаетесь с ")}<Link href="/privacy" target="_blank">{uiText("политикой конфиденциальности")}</Link>.
       </p>
-      {message && <div className="card">{message}</div>}
+      {message && <div className="card" role="alert">{message}</div>}
+      {!pendingOrder && (bundleSelected
+        ? <Link className="button secondary" href={payPath}>{en ? "Buy the report only" : "Купить только отчёт"}</Link>
+        : bundle?.enabled && <Link className="button secondary" href={payPath + bundleOfferQuery}>{en ? "Choose the bundle" : "Выбрать пакет"} · {bundle.eurLabel}</Link>)}
       <Link className="button secondary" href={`/report/${analysisId}/free`}>{text.backToFree}</Link>
     </div>
   );

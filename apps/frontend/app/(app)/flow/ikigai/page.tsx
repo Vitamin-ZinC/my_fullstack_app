@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, getAnalysisDraft } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
+import { withSelectedBundle } from "@/lib/bundleOffer";
 
 const emptyIkigaiAnswers = {
   love: [],
@@ -23,13 +24,13 @@ export default function IkigaiPage() {
   useEffect(() => {
     const draft = getAnalysisDraft();
     if (!draft) {
-      router.replace("/flow/face");
+      router.replace(withSelectedBundle("/flow/face"));
       return;
     }
 
     window.sessionStorage.setItem("levelup_ikigai_answers", JSON.stringify(emptyIkigaiAnswers));
     api.confirmAnalysis(draft.analysisId, emptyIkigaiAnswers, getStoredVoiceMetrics())
-      .then(() => router.replace("/flow/analysis"))
+      .then(() => router.replace(withSelectedBundle("/flow/analysis")))
       .catch((reason) => {
         setError(reason instanceof Error ? reason.message : text.flow.ikigai.launchError);
       });

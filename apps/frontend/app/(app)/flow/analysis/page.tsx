@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AnalysisProgressEvent } from "@levelup/contracts";
 import { api, createProgressSource, getAnalysisDraft } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
+import { withSelectedBundle } from "@/lib/bundleOffer";
 
 const logThresholds = [5, 18, 32, 48, 64, 80, 94];
 const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
@@ -103,7 +104,7 @@ export default function AnalysisPage() {
         setEmailError(text.contactEmailNotSent);
         return;
       }
-      window.location.assign(`/report/${analysisId}/free`);
+      window.location.assign(withSelectedBundle(`/report/${analysisId}/free`));
     } catch (reason) {
       setEmailError(reason instanceof Error ? reason.message : text.contactSendError);
     } finally {
@@ -185,7 +186,7 @@ export default function AnalysisPage() {
             {contactBusy ? text.contactSaving : text.contactSubmit}
           </button>
           {contactSavedWithoutEmail && (
-            <button className="button secondary" type="button" onClick={() => window.location.assign(`/report/${analysisId}/free`)}>
+            <button className="button secondary" type="button" onClick={() => window.location.assign(withSelectedBundle(`/report/${analysisId}/free`))}>
               {text.contactOpenReport}
             </button>
           )}

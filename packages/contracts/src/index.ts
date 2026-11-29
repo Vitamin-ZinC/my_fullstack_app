@@ -1576,8 +1576,9 @@ export function safeAccountReturnPath(value: string | null | undefined): string 
       if (invite && /^[a-zA-Z0-9_-]{20,512}$/.test(invite)) query.set("coach_invite", invite);
       return `/habits/coaching${query.size ? `?${query}` : ""}`;
     }
-    if (/^\/pay\/[a-zA-Z0-9_-]{1,128}$/.test(url.pathname)) return url.pathname;
-    if (/^\/pay\/[a-zA-Z0-9_-]{1,128}$/.test(url.pathname)) return url.pathname;
+    if (/^\/pay\/[a-zA-Z0-9_-]{1,128}$/.test(url.pathname)) {
+      return url.pathname + (url.searchParams.get("offer") === "bundle" ? "?offer=bundle" : "");
+    }
     return url.pathname === "/habits" ? "/habits" : "/account";
   } catch { return "/account"; }
 }

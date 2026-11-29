@@ -134,6 +134,8 @@ test("self-funded connections do not grant habit access without the client's own
 
 test("login return paths preserve coach selection and invitations but cannot redirect off-site", () => {
   assert.equal(safeAccountReturnPath("/habits/coaching?coach=anna&admin=true"), "/habits/coaching?coach=anna");
+  assert.equal(safeAccountReturnPath("/pay/analysis-1?offer=bundle&next=https://example.com"), "/pay/analysis-1?offer=bundle");
+  assert.equal(safeAccountReturnPath("/pay/analysis-1?offer=other"), "/pay/analysis-1");
   assert.equal(safeAccountReturnPath("/habits/coaching?coach_invite=synthetic-token-1234567890"), "/habits/coaching?coach_invite=synthetic-token-1234567890");
   for (const value of ["https://example.com", "//example.com", "/\\example.com", "/admin", "/login?token=secret", "/%2F%2Fexample.com", "javascript:alert(1)"]) assert.equal(safeAccountReturnPath(value), "/account");
 });

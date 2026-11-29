@@ -54,9 +54,11 @@ export function isReportGatePaid(event: GateSettlement) {
     ["success", "completed", "paid", "succeeded"].includes(event.metadata.raw_status?.trim().toLowerCase() ?? "");
 }
 
-export async function createReportGateCheckout(input: { id: string; analysisId: string; amount: number; currency: string; productCode?: string; bundleName?: string | null }, key: string) {
+export async function createReportGateCheckout(input: { id: string; analysisId: string; amount: number; currency: string; productCode?: string; bundleName?: string | null; gateProvider?: string | null }, key: string) {
   const report = encodeURIComponent(input.analysisId);
   const isBundle = input.productCode === "STARTER";
+  // Existing bundle orders without a snapshot were all issued through BetaTransfer.
+  const provider = isBundle && input.gateProvider !== "stripe" ? "betatransfer" : "stripe";
   const response = await fetch(apiUrl, {
     method: "POST",
     redirect: "error",
@@ -65,12 +67,12 @@ export async function createReportGateCheckout(input: { id: string; analysisId: 
       domain: "orken.life",
       amount: input.amount,
       currency: input.currency,
-      provider: isBundle ? "betatransfer" : "stripe",
-      payment_method: isBundle ? "betatransfer" : "card",
+      provider,
+      payment_method: provider === "betatransfer" ? "betatransfer" : "card",
       mode: "payment",
       line_items: [{ name: isBundle ? input.bundleName ?? "ORKEN bundle" : "ORKEN.LIFE PRO report", amount: input.amount, currency: input.currency, quantity: 1 }],
       success_url: `https://orken.life/report/${report}/full?payment=processing`,
-      cancel_url: `https://orken.life/pay/${report}`,
+      cancel_url: `https://orken.life/pay/${report}${isBundle && input.gateProvider ? "?offer=bundle" : ""}`,
       metadata: { order_id: input.id, orken_report_order: input.id, product_callback_url: callbackUrl }
     }),
     signal: AbortSignal.timeout(12000)

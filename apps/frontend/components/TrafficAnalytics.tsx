@@ -18,7 +18,8 @@ export function TrafficAnalytics() {
   const [open, setOpen] = useState(false);
   const [privacySignal, setPrivacySignal] = useState(false);
   const lastView = useRef("");
-  const eligible = trafficPageForPath(pathname) !== null;
+  const trafficPage = trafficPageForPath(pathname);
+  const eligible = trafficPage !== null;
 
   useEffect(() => {
     const sync = () => { setChoice(readTrafficChoice()); setPrivacySignal(trafficPrivacySignal()); };
@@ -66,7 +67,7 @@ export function TrafficAnalytics() {
   return <>
     <GoogleAnalytics enabled={config.enabled} />
     <footer className={styles.control}><button type="button" onClick={() => setOpen(true)}><BarChart3 size={14} />{uiText("Настройки аналитики")}</button></footer>
-    {show && <section className={styles.banner} data-orken-guide-blocker role="region" aria-label={uiText("Настройки аналитики")}>
+    {show && <section className={trafficPage === "/pay/[report]" ? `${styles.banner} ${styles.checkoutBanner}` : styles.banner} data-orken-guide-blocker role="region" aria-label={uiText("Настройки аналитики")}>
       <div><h2>{uiText("Помочь улучшить ORKEN?")}</h2><p>{uiText("Разрешите аналитику ORKEN и Google Analytics на публичных страницах. Google использует cookies для статистики посещений. Содержимое кабинетов, дневник, фото и аудио в Google Analytics не передаются. Отказ не ограничивает сервис.")} <a href="/privacy">{uiText("Политика конфиденциальности")}</a></p>
         {privacySignal && <p>{uiText("В браузере включён запрет отслеживания. Аналитика отключена.")}</p>}</div>
       <div className={styles.actions}>

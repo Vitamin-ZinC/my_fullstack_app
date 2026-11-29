@@ -10,5 +10,13 @@
 .actions .close { width: 40px; padding: 0; display: grid; place-items: center; }
 .actions button:disabled { opacity: .45; cursor: not-allowed; }
 .control button:focus-visible, .actions button:focus-visible { outline: 2px solid #edf4f5; outline-offset: 3px; }
-@media (max-width: 900px) { .banner { align-items: stretch; flex-direction: column; gap: 16px; } }
+@media (max-width: 900px) {
+  .banner { align-items: stretch; flex-direction: column; gap: 16px; }
+  .banner.checkoutBanner {
+    position: static;
+    margin: 0 12px max(12px, env(safe-area-inset-bottom));
+    max-height: none;
+    overflow: visible;
+  }
+}
 @media (max-width: 480px) { .banner { padding: 16px; max-height: 70dvh; overflow: auto; } .actions { flex-shrink: 1; } .actions button { flex: 1; } .actions .close { flex: none; } }

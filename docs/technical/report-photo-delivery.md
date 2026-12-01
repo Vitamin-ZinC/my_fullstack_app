@@ -57,6 +57,13 @@ report available. IDs, original completedAt, payment/access state, habit program
 XP and subscriptions are not changed. Concurrent edits are skipped, not overwritten.
 Retain the private backups under the normal backup retention policy.
 
+To repair a specific historical sample report, add `--fallback-id <analysis-id>`.
+This mode requires the current full report to be marked `fallback`, both media
+consents, and both verified originals. It replaces the template only if AI uses
+the image and a transcript; dry-run does not call the provider. Production
+workers no longer publish sample reports when report generation fails, even
+when legacy fallback flags remain set.
+
 ## Verification
 
 Tests cover actual inline bytes and MIME, WebP/PNG dispatch, missing media,

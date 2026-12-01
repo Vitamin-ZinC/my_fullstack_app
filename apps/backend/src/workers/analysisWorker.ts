@@ -6,6 +6,7 @@ import { env } from "../env.js";
 import { buildFallbackFreeReport, buildFallbackReport } from "../services/report.js";
 import { normalizeUiLocale } from "@levelup/contracts";
 import { generateOpenAiReport, normalizeFullReportValue } from "../services/aiReport.js";
+import { allowSampleReport, publicReportFailureMessage } from "../services/analysisProgress.js";
 import { sendDueTelegramReminders } from "../services/telegramBot.js";
 import { processTelegramCommunityUpdate, sendDueTelegramCommunityPosts, type TelegramCommunityUpdate } from "../services/telegramCommunityBot.js";
 import { retryPartnerCoreEvents } from "../services/partnerCore.js";
@@ -20,7 +21,7 @@ export const worker = new Worker("analysis", async (job) => {
     include: { mediaAssets: true }
   });
   const answers = analysis.ikigaiAnswers as any;
-  const allowFallbackReport = env.NODE_ENV !== "production" || env.DEV_TOOLS_ENABLED || env.AI_REPORT_FALLBACK_ENABLED;
+  const allowFallbackReport = allowSampleReport(env.NODE_ENV, env.DEV_TOOLS_ENABLED, env.AI_REPORT_FALLBACK_ENABLED);
   let report = allowFallbackReport ? buildFallbackReport(answers, normalizeUiLocale(analysis.locale)) : null;
   let reportFree = report ? buildFallbackFreeReport(report, normalizeUiLocale(analysis.locale)) : null;
   let reportModel = allowFallbackReport ? "fallback" : "";
@@ -89,7 +90,7 @@ export const worker = new Worker("analysis", async (job) => {
     await reportProgressQueue.catch(() => undefined);
     const message = error instanceof Error ? error.message : "AI report generation failed";
     if (!allowFallbackReport) {
-      await emitProgress(analysisId, { progress: 98, stage: "failed", log: message });
+      await emitProgress(analysisId, { progress: 98, stage: "failed", log: publicReportFailureMessage(analysis.locale) });
       throw error;
     }
     fallbackReason = message;
@@ -181,11 +182,12 @@ worker.on("failed", async (job, error) => {
   if (!job) return;
   const maxAttempts = job.opts.attempts ?? 1;
   if (job.attemptsMade >= maxAttempts) {
-    await prisma.analysis.update({
+    const failed = await prisma.analysis.update({
       where: { id: job.data.analysisId },
-      data: { status: "FAILED", errorMessage: error.message }
+      data: { status: "FAILED", errorMessage: error.message },
+      select: { locale: true }
     });
-    await emitProgress(job.data.analysisId, { status: "FAILED", progress: 100, log: error.message });
+    await emitProgress(job.data.analysisId, { status: "FAILED", progress: 100, log: publicReportFailureMessage(failed.locale) });
   }
 });
 

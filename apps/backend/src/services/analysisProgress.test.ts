@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { publicReportFailureMessage, resolveAnalysisProgress } from "./analysisProgress.js";
+import { allowSampleReport, publicReportFailureMessage, resolveAnalysisProgress } from "./analysisProgress.js";
+
+test("production never publishes a sample report, even with legacy flags enabled", () => {
+  assert.equal(allowSampleReport("production", true, true), false);
+  assert.equal(allowSampleReport("development", false, false), false);
+  assert.equal(allowSampleReport("development", true, false), true);
+  assert.equal(allowSampleReport("test", false, true), true);
+});
 
 test("analysis polling reports persisted worker progress instead of a fixed 55 percent", () => {
   assert.equal(resolveAnalysisProgress("PROCESSING", 96), 96);

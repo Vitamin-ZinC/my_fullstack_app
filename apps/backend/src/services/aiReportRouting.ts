@@ -3,6 +3,13 @@ export function isRetryableAsyncCompletionError(message: string) {
     || shouldFallbackToSyncCompletionAfterAsyncError(message);
 }
 
+export function asyncCompletionRetryDelay(message: string, defaultMs: number, now = Date.now()) {
+  // API Gate rate-limit windows reset at a UTC minute boundary.
+  return /\b(?:TPM|RPM) limit exceeded\b/i.test(message)
+    ? Math.max(defaultMs, 60_000 - (now % 60_000) + 1_000)
+    : defaultMs;
+}
+
 export function isAsyncCompletionPollingTimeoutError(message: string) {
   return /OpenAI-compatible async completion .* timed out after \d+ms/i.test(message);
 }

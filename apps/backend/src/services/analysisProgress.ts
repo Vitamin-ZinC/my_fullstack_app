@@ -1,5 +1,9 @@
 export type AnalysisProgressStatus = "PENDING" | "QUEUED" | "PROCESSING" | "DONE" | "FAILED";
 
+export function allowSampleReport(environment: string, devTools: boolean, enabled: boolean) {
+  return environment !== "production" && (devTools || enabled);
+}
+
 export function resolveAnalysisProgress(status: AnalysisProgressStatus, latestProgress?: number | null) {
   if (status === "DONE" || status === "FAILED") return 100;
   if (status === "PENDING") return 0;

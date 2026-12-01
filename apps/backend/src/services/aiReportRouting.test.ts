@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  asyncCompletionRetryDelay,
   isAsyncCompletionPollingTimeoutError,
   isRetryableAsyncCompletionError,
   isTerminalAsyncProviderError,
@@ -8,6 +9,13 @@ import {
   stableRequestFingerprint,
   shouldFallbackToSyncCompletionAfterAsyncError
 } from "./aiReportRouting.js";
+
+test("API Gate TPM and RPM retries wait for the next window, not a few seconds", () => {
+  assert.equal(asyncCompletionRetryDelay("429: TPM limit exceeded", 5000, 120_500), 60_500);
+  assert.equal(asyncCompletionRetryDelay("429: RPM limit exceeded", 5000, 179_500), 5000);
+  assert.equal(asyncCompletionRetryDelay("429: RPD limit exceeded", 5000, 120_500), 5000);
+  assert.equal(asyncCompletionRetryDelay("504 Gateway Time-out", 5000, 120_500), 5000);
+});
 
 test("async completion 504 is retryable but does not fall back to sync report generation", () => {
   const message = "OpenAI-compatible async completion failed with 504: 504 Gateway Time-out";

@@ -18,6 +18,7 @@ import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
 import { getOpenAiApiKey, getOpenAiClient, hasOpenAiClient } from "./openaiClient.js";
 import { isLikelyAudio, transcribeAudioAsset } from "./audioTranscription.js";
 import {
+  asyncCompletionRetryDelay,
   isAsyncCompletionPollingTimeoutError,
   isRetryableAsyncCompletionError,
   isTerminalAsyncProviderError,
@@ -564,7 +565,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   let directionsCompletion: CompletionResult<ReportDirections>;
   let diagnosticsParseAttempt = 0;
   try {
-    [freeCompletion, diagnosticsCompletion, directionsCompletion] = await Promise.all([
+    const [free, diagnostics, directions] = await Promise.allSettled([
       runPart("Бесплатная часть отчёта готова...", "Free report section completed...", () => createReportCompletion({
         context,
         tier: "FREE",
@@ -617,6 +618,11 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
         }
       }))
     ]);
+    // Let in-flight parts finish before the worker records a terminal status.
+    if (free.status === "rejected") throw free.reason;
+    if (diagnostics.status === "rejected") throw diagnostics.reason;
+    if (directions.status === "rejected") throw directions.reason;
+    [freeCompletion, diagnosticsCompletion, directionsCompletion] = [free.value, diagnostics.value, directions.value];
   } finally {
     clearInterval(heartbeat);
   }
@@ -1175,7 +1181,7 @@ async function createAsyncChatCompletion(
       if (attempt >= 3 || !isRetryableAsyncCompletionError(message)) {
         throw error;
       }
-      await sleep(env.OPENAI_ASYNC_POLL_INTERVAL_MS);
+      await sleep(asyncCompletionRetryDelay(message, env.OPENAI_ASYNC_POLL_INTERVAL_MS));
     }
   }
 

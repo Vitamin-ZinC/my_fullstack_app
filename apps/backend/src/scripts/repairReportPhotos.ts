@@ -24,6 +24,8 @@ async function main() {
   const argument = (name: string) => process.argv[process.argv.indexOf(name) + 1];
   const backupDirectory = process.argv.includes("--backup-dir") ? resolve(argument("--backup-dir")) : null;
   const limit = process.argv.includes("--limit") ? Number(argument("--limit")) : 10;
+  const fallbackId = process.argv.includes("--fallback-id") ? argument("--fallback-id") : undefined;
+  if (process.argv.includes("--fallback-id") && !/^[a-z0-9_-]+$/i.test(fallbackId ?? "")) throw new Error("Invalid fallback report identifier");
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid repair limit");
   if (apply && !backupDirectory) throw new Error("--backup-dir is required for --apply");
   const uploads = resolve(env.LOCAL_UPLOAD_DIR);
@@ -34,19 +36,22 @@ async function main() {
   let processed = 0;
   for (;;) {
     const batch = await prisma.analysis.findMany({
-      where: { status: "DONE", ...(cursor ? { id: { gt: cursor } } : {}) },
+      where: { status: "DONE", ...(fallbackId ? { id: fallbackId } : cursor ? { id: { gt: cursor } } : {}) },
       orderBy: { id: "asc" }, take: 100, include: { mediaAssets: true, reports: true }
     });
     if (!batch.length) break;
     for (const analysis of batch) {
       stats.scanned += 1;
-      if (!hasMissingPhotoClaim(analysis.reportFull)) continue;
+      const currentFallback = analysis.reports.some(report => report.tier === "FULL" && report.language === analysis.locale && report.model === "fallback");
+      if (fallbackId ? !currentFallback : !hasMissingPhotoClaim(analysis.reportFull)) continue;
       stats.matching += 1;
-      if (!analysis.faceConsentAt) { stats.noConsent += 1; continue; }
+      if (!analysis.faceConsentAt || (fallbackId && !analysis.audioConsentAt)) { stats.noConsent += 1; continue; }
       const photo = analysis.mediaAssets.find(asset => asset.type === "PHOTO" && asset.status === "VERIFIED");
+      const audio = analysis.mediaAssets.find(asset => asset.type === "AUDIO" && asset.status === "VERIFIED");
       try {
         if (!photo) throw new Error("PHOTO_INPUT_UNAVAILABLE");
         inlineReportPhoto(await readMediaAssetBuffer(photo.key));
+        if (fallbackId && (!audio || !(await readMediaAssetBuffer(audio.key))?.length)) throw new Error("AUDIO_INPUT_UNAVAILABLE");
       } catch {
         stats.missingMedia += 1;
         continue;
@@ -70,6 +75,7 @@ async function main() {
           serialCompletions: { spacingMs: 60000, retryDelayMs: 60000 }
         });
         if (!generated) throw new Error("AI generation unavailable");
+        if (fallbackId && !generated.mediaSignals.audioTranscript) throw new Error("REPORT_REPAIR_REQUIRES_TRANSCRIPT");
         const data = photoRepairAnalysisData(generated);
         await prisma.$transaction(async transaction => {
           const updated = await transaction.analysis.updateMany({
@@ -96,6 +102,7 @@ async function main() {
       // Counts only: never log identities, media, transcript, prompts or reports.
       console.log(JSON.stringify({ mode: apply ? "apply" : "dry-run", ...stats }));
     }
+    if (fallbackId) break;
     cursor = batch[batch.length - 1].id;
     if (batch.length < 100) break;
   }

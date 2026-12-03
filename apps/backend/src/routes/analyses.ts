@@ -25,6 +25,7 @@ import { sendReportEmail } from "../services/email.js";
 import { buildFallbackFreeReport, buildFallbackReport } from "../services/report.js";
 import { normalizeUiLocale } from "@levelup/contracts";
 import { recordTrafficConversion, recordTrafficReportPaid } from "../services/webTraffic.js";
+import { handleReferralSignup } from "../services/partnerCore.js";
 
 const ikigaiAnswersSchema = z.object({
   love: z.array(z.string()),
@@ -38,7 +39,8 @@ const clientMetricsSchema = z.object({
 }).optional();
 
 const contactEmailSchema = z.object({
-  email: z.string().trim().email().max(254)
+  email: z.string().trim().email().max(254),
+  referralCode: z.string().trim().max(120).optional()
 });
 
 const audioMimeTypeSchema = z.enum(["audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/wav"]);
@@ -307,36 +309,37 @@ export async function analysisRoutes(app: FastifyInstance) {
     const email = body.email.toLowerCase();
     const emailDomain = email.split("@")[1] ?? "";
 
-    const user = await prisma.$transaction(async (tx) => {
-      const nextUser = await tx.user.upsert({
-        where: { email },
-        update: { locale: analysis.locale },
-        create: { email, locale: analysis.locale }
+    const { user, created } = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.user.createMany({
+        data: [{ email, locale: analysis.locale }],
+        skipDuplicates: true
       });
-      await tx.session.update({
-        where: { id: access.session.id },
-        data: { userId: nextUser.id }
-      });
-      await tx.analysis.update({
-        where: { id: analysis.id },
-        data: { userId: nextUser.id }
-      });
-      await tx.payment.updateMany({
-        where: { analysisId: analysis.id },
-        data: { userId: nextUser.id }
-      });
+      const nextUser = await tx.user.findUniqueOrThrow({ where: { email } });
+      const ownsAccount = count === 1 || access.session.userId === nextUser.id;
+      if (ownsAccount) {
+        await tx.session.update({ where: { id: access.session.id }, data: { userId: nextUser.id } });
+        await tx.analysis.update({ where: { id: analysis.id }, data: { userId: nextUser.id } });
+        await tx.payment.updateMany({ where: { analysisId: analysis.id }, data: { userId: nextUser.id } });
+      }
       await tx.analyticsEvent.create({
         data: {
           name: "contact_email_saved",
           locale: analysis.locale,
           sessionId: access.session.id,
-          userId: nextUser.id,
+          userId: ownsAccount ? nextUser.id : access.session.userId,
           analysisId: analysis.id,
           properties: { emailDomain }
         }
       });
-      return nextUser;
+      return { user: ownsAccount ? nextUser : null, created: count === 1 };
     });
+
+    if (created && user) {
+      await recordTrafficConversion(request, "REGISTRATION", `user:${user.id}`);
+      await handleReferralSignup({ userId: user.id, email, referralCode: body.referralCode, request }).catch(() => {
+        request.log.warn("Report contact referral signup could not be recorded");
+      });
+    }
 
     const freeReportUrl = buildAccessUrl(`/report/${analysis.id}/free`, access.session);
     const paymentUrl = buildAccessUrl(`/pay/${analysis.id}`, access.session);
@@ -355,7 +358,7 @@ export async function analysisRoutes(app: FastifyInstance) {
         name: emailResult.emailSent ? "report_email_sent" : "report_email_failed",
         locale: analysis.locale,
         sessionId: access.session.id,
-        userId: user.id,
+        userId: user?.id ?? access.session.userId,
         analysisId: analysis.id,
         properties: JSON.parse(JSON.stringify({
           emailDomain,

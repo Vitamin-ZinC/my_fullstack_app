@@ -183,10 +183,21 @@ export function captureReferralFromUrl() {
   const code = raw?.trim();
   if (!code || code.length > 120 || !/^[A-Za-z0-9._-]+$/.test(code)) return null;
   const normalized = code.toUpperCase();
+  const countedByCore = url.searchParams.get("utm_source") === "affiliate" && url.searchParams.get("utm_medium") === "referral";
   window.localStorage.setItem(REFERRAL_CODE_KEY, normalized);
   url.searchParams.delete("ref");
   url.searchParams.delete("referralCode");
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  if (!countedByCore && typeof crypto.randomUUID === "function") {
+    void fetch(`${API_URL}/api/partners/referral-click`, {
+      method: "POST",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: normalized, clickId: crypto.randomUUID() })
+    }).catch(() => undefined);
+  }
   return normalized;
 }
 
@@ -622,7 +633,7 @@ export const api = {
   getFullReport: (analysisId: string) => request<FullReportResponse>(`/api/analyses/${analysisId}/report/full`),
   saveReportContact: (analysisId: string, email: string) => request<ReportContactResponse>(`/api/analyses/${analysisId}/contact`, {
     method: "POST",
-    body: JSON.stringify({ email })
+    body: JSON.stringify({ email, referralCode: readStoredReferralCode() })
   }),
   getPaymentConfig: () => request<PaymentConfigResponse>("/api/payments/config"),
   getPaymentOrder: (analysisId: string) => request<{ order: { productCode: string; currency: string; priceLabel: string; bundleName: string | null; navigatorMonths: number; repeatDiagnostics: number } | null }>(`/api/payments/order/${encodeURIComponent(analysisId)}`),

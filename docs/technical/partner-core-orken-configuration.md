@@ -85,6 +85,18 @@ Idempotency-Key: orken:signup:<orkenUserId>
 externalId: signup:<orkenUserId>
 ```
 
+Public links in Orken use `/?ref=CODE`. On landing, the browser sends a
+first-party click notification with the code and an ephemeral request ID,
+without analytics identity, cookies or referrer. The backend checks the code
+against its short-lived, Orken-scoped Core catalog and calls the existing
+counting redirect without following it. This is separate from optional website
+analytics. Cabinet counters still come directly from Partner Core.
+
+For a new client without a local bonus configuration, Orken uses the configured
+published Core program ID and grants no local bonus. Password and magic-link
+registration and newly created report-contact accounts all use the same
+conversion pipeline. Existing accounts are not attributed retroactively.
+
 ### Payment / renewal
 
 Отправляется при успешной оплате или продлении:

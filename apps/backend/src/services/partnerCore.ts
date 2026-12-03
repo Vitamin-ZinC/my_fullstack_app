@@ -180,8 +180,8 @@ export class PartnerCoreServiceClient {
     this.baseUrl = new URL(config.baseUrl);
   }
 
-  createEmbeddedSession(input: { projectId: string; actor: string; origin: string; ttlSeconds?: number; commissionManagement?: boolean }) {
-    return this.request<EmbeddedSessionResponse>("POST", "/api/embedded-sessions", input);
+  createEmbeddedSession(input: { projectId: string; actor: string; origin: string; ttlSeconds?: number; commissionManagement?: boolean }, signal?: AbortSignal) {
+    return this.request<EmbeddedSessionResponse>("POST", "/api/embedded-sessions", input, undefined, signal);
   }
 
   getEmbeddedCommissionTerms(input: PartnerCommissionTarget & { sessionToken: string; origin: string }) {
@@ -198,7 +198,7 @@ export class PartnerCoreServiceClient {
 
   recordConversion(input: PartnerCoreConversionRequest) {
     const { idempotencyKey, ...body } = input;
-    return this.request("POST", "/api/events/conversions", body, { "Idempotency-Key": idempotencyKey });
+    return this.request("POST", "/api/events/conversions", body, { "Idempotency-Key": idempotencyKey }, AbortSignal.timeout(8000));
   }
 
   reverseConversion(input: PartnerCoreConversionReversalRequest) {
@@ -216,17 +216,17 @@ export class PartnerCoreServiceClient {
     return this.request("POST", "/api/referral-links", body, { "Idempotency-Key": idempotencyKey });
   }
 
-  async embeddedBootstrap(actor: string) {
+  async embeddedBootstrap(actor: string, signal?: AbortSignal) {
     const session = await this.createEmbeddedSession({
       projectId: env.PARTNER_CORE_PROJECT_ID,
       actor,
       origin: partnerCoreEmbedOrigin(),
       ttlSeconds: 300
-    });
+    }, signal);
     return this.request<PartnerCoreBootstrapResponse>("GET", "/api/embedded/bootstrap", undefined, {
       Authorization: `Bearer ${session.token}`,
       "x-embed-origin": partnerCoreEmbedOrigin()
-    });
+    }, signal);
   }
 
   async updateEmbeddedPartnerStatus(input: { actor: string; partnerAccountId: string; status: "approved" | "suspended" }) {
@@ -454,7 +454,7 @@ export class PartnerCoreServiceClient {
     return payload as T;
   }
 
-  private async request<T = unknown>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, headers: Record<string, string> = {}) {
+  private async request<T = unknown>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) {
     const rawBody = body === undefined ? "" : JSON.stringify(body);
     const timestamp = String(Math.floor((this.config.now?.() ?? new Date()).getTime() / 1000));
     const url = new URL(path, this.baseUrl);
@@ -474,7 +474,8 @@ export class PartnerCoreServiceClient {
           secret: this.config.secret
         })
       },
-      body: rawBody || undefined
+      body: rawBody || undefined,
+      signal
     });
     const payload = await readJsonResponse(response);
     if (!response.ok) {
@@ -515,10 +516,10 @@ export function isPartnerCoreConfigured() {
   return Boolean(partnerCoreClient());
 }
 
-export async function getPartnerCoreAdminSnapshot(actor = "orken-admin"): Promise<PartnerCoreAdminSnapshot> {
+export async function getPartnerCoreAdminSnapshot(actor = "orken-admin", signal?: AbortSignal): Promise<PartnerCoreAdminSnapshot> {
   const client = partnerCoreClient();
   if (!client) return emptyPartnerCoreAdminSnapshot(false);
-  const snapshot = await client.embeddedBootstrap(actor);
+  const snapshot = await client.embeddedBootstrap(actor, signal);
   return {
     configured: true,
     project: safeJson(snapshot.project ?? null),
@@ -724,7 +725,9 @@ function readString(value: unknown) {
 function extractPartnerCorePartnerId(value: unknown) {
   if (!isRecord(value)) return null;
   const partner = isRecord(value.partner) ? value.partner : isRecord(value.partnerAccount) ? value.partnerAccount : value;
-  return readString(partner.partnerCorePartnerId) ?? readString(partner.partnerId) ?? readString(partner.partner_account_id) ?? readString(partner.id);
+  const terms = isRecord(value.commissionTerms) ? value.commissionTerms : {};
+  return readString(partner.partnerCorePartnerId) ?? readString(partner.partnerId) ?? readString(partner.partner_account_id)
+    ?? readString(terms.partnerAccountId) ?? readString(partner.id);
 }
 
 function privacySecret() {
@@ -849,7 +852,8 @@ export async function handleReferralSignup(input: {
   if (!referralCode) return null;
 
   const activeProgram = await getActivePartnerProgram();
-  if (!activeProgram) return null;
+  const programId = activeProgram?.partnerCoreProgramId ?? env.PARTNER_CORE_DEFAULT_PROGRAM_ID;
+  if (!programId) return null;
 
   const existing = await prisma.partnerAttribution.findUnique({ where: { userId: input.userId } });
   if (existing) return existing;
@@ -857,59 +861,59 @@ export async function handleReferralSignup(input: {
   const attribution = await prisma.partnerAttribution.create({
     data: {
       userId: input.userId,
-      programConfigId: activeProgram.id,
-      partnerCoreProgramId: activeProgram.partnerCoreProgramId,
+      programConfigId: activeProgram?.id,
+      partnerCoreProgramId: programId,
       referralCode,
-      customerBonusType: activeProgram.customerBonusType,
-      customerBonusValue: activeProgram.customerBonusValue,
-      customerBonusEntitlement: activeProgram.customerBonusEntitlement,
-      bonusStatus: activeProgram.customerBonusType === "NONE" ? "NOT_APPLICABLE" : "PENDING"
+      customerBonusType: activeProgram?.customerBonusType ?? "NONE",
+      customerBonusValue: activeProgram?.customerBonusValue,
+      customerBonusEntitlement: activeProgram?.customerBonusEntitlement,
+      bonusStatus: activeProgram && activeProgram.customerBonusType !== "NONE" ? "PENDING" : "NOT_APPLICABLE"
     }
+  }).catch((error: unknown) => {
+    if (isRecord(error) && error.code === "P2002") return null;
+    throw error;
   });
-
-  await applyPendingReferralBonus(input.userId).catch(async (error) => {
-    await prisma.partnerAttribution.update({
-      where: { id: attribution.id },
-      data: { bonusStatus: "FAILED" }
-    }).catch(() => undefined);
-    await prisma.analyticsEvent.create({
-      data: {
-        name: "partner_referral_bonus_failed",
-        locale: "ru",
-        userId: input.userId,
-        properties: { attributionId: attribution.id, error: error instanceof Error ? error.message : String(error) }
-      }
-    }).catch(() => undefined);
-  });
+  if (!attribution) return prisma.partnerAttribution.findUnique({ where: { userId: input.userId } });
 
   const signup = await recordSignupConversion({
     userId: input.userId,
     email: input.email,
     referralCode,
-    activeProgram,
+    programId,
+    programConfigId: activeProgram?.id,
     ip: input.request?.ip
   });
 
-  const updatedAttribution = await prisma.partnerAttribution.update({
-    where: { id: attribution.id },
+  await updateSignupAttribution(input.userId, signup);
+  return { ...attribution, signupEventStatus: signup.status, partnerCorePartnerId: signup.partnerCorePartnerId ?? null };
+}
+
+async function updateSignupAttribution(userId: string, signup: PartnerCoreConversionResult) {
+  const updated = await prisma.partnerAttribution.updateMany({
+    where: { userId, signupEventStatus: { not: "SUCCEEDED" } },
     data: {
       signupEventStatus: signup.status,
-      ...(signup.partnerCorePartnerId ? { partnerCorePartnerId: signup.partnerCorePartnerId } : {})
+      ...(signup.partnerCorePartnerId ? { partnerCorePartnerId: signup.partnerCorePartnerId } : {}),
+      ...(signup.status === "SKIPPED" ? { bonusStatus: "NOT_APPLICABLE" } : {})
     }
-  }).catch(() => undefined);
-
-  return updatedAttribution ?? attribution;
+  });
+  if (updated.count && signup.status === "SUCCEEDED") {
+    await applyPendingReferralBonus(userId).catch(async () => {
+      await prisma.analyticsEvent.create({ data: { name: "partner_referral_bonus_failed", userId } }).catch(() => undefined);
+    });
+  }
 }
 
 async function recordSignupConversion(input: {
   userId: string;
   email: string;
   referralCode: string;
-  activeProgram: PartnerAffiliateProgram;
+  programId: string;
+  programConfigId?: string;
   ip?: string;
 }) {
   const payload: PartnerCoreConversionRequest = {
-    programId: input.activeProgram.partnerCoreProgramId ?? env.PARTNER_CORE_DEFAULT_PROGRAM_ID,
+    programId: input.programId,
     eventType: "signup",
     externalId: `signup:${input.userId}`,
     referralCode: input.referralCode,
@@ -920,7 +924,7 @@ async function recordSignupConversion(input: {
   };
   return recordPartnerConversionEvent({
     type: "SIGNUP",
-    programConfigId: input.activeProgram.id,
+    programConfigId: input.programConfigId,
     userId: input.userId,
     externalId: payload.externalId,
     payload
@@ -995,17 +999,25 @@ async function recordPartnerConversionEvent(input: {
       partnerCorePartnerId: extractPartnerCorePartnerId(response)
     };
   } catch (error) {
+    const status = input.type === "SIGNUP" && isInvalidReferral(error) ? "SKIPPED" : "FAILED";
     await prisma.partnerEvent.update({
       where: { idempotencyKey: input.payload.idempotencyKey },
       data: {
-        status: "FAILED",
+        status,
         error: error instanceof Error ? error.message : String(error),
         response: error instanceof PartnerCoreServiceError ? safeJson(error.payload) as Prisma.InputJsonValue : undefined,
         attempts: { increment: 1 }
       }
     });
-    return { status: "FAILED" satisfies PartnerEventStatus };
+    return { status };
   }
+}
+
+function isInvalidReferral(error: unknown) {
+  if (!(error instanceof PartnerCoreServiceError)) return false;
+  const body = isRecord(error.payload) && isRecord(error.payload.error) ? error.payload.error : {};
+  return (error.status === 400 || error.status === 404)
+    && ["referral_link_not_found", "referral_program_mismatch"].includes(String(body.code));
 }
 
 async function recordPartnerCustomerBonusEvent(input: {
@@ -1162,7 +1174,7 @@ async function recordPartnerConversionReversalEvent(input: {
 
 export async function applyPendingReferralBonus(userId: string, programId?: string) {
   const attribution = await prisma.partnerAttribution.findFirst({
-    where: { userId, bonusStatus: "PENDING" },
+    where: { userId, bonusStatus: "PENDING", signupEventStatus: "SUCCEEDED" },
     orderBy: { createdAt: "asc" }
   });
   if (!attribution) return null;
@@ -1269,7 +1281,7 @@ export async function recordPaymentConversionForPayment(paymentId: string) {
   if (!payment || payment.status !== "SUCCEEDED" || payment.amount <= 0 || !payment.userId) return "SKIPPED";
 
   const attribution = await prisma.partnerAttribution.findUnique({ where: { userId: payment.userId } });
-  if (!attribution?.referralCode) return "SKIPPED";
+  if (!attribution?.referralCode || attribution.signupEventStatus === "SKIPPED") return "SKIPPED";
 
   const activeProgram = attribution.programConfigId
     ? await prisma.partnerAffiliateProgram.findUnique({ where: { id: attribution.programConfigId } })
@@ -1311,7 +1323,7 @@ export async function recordSubscriptionInvoiceConversion(input: {
 }) {
   if (!input.userId || input.amountPaidCents <= 0) return "SKIPPED";
   const attribution = await prisma.partnerAttribution.findUnique({ where: { userId: input.userId } });
-  if (!attribution?.referralCode) return "SKIPPED";
+  if (!attribution?.referralCode || attribution.signupEventStatus === "SKIPPED") return "SKIPPED";
 
   const activeProgram = attribution.programConfigId
     ? await prisma.partnerAffiliateProgram.findUnique({ where: { id: attribution.programConfigId } })
@@ -1506,6 +1518,9 @@ export async function retryPartnerCoreEvents(limit = 25) {
 
     try {
       const response = await dispatchStoredPartnerCoreEvent(client, event.type, payload);
+      if (event.type === "SIGNUP" && event.userId && event.externalId === `signup:${event.userId}`) {
+        await updateSignupAttribution(event.userId, { status: "SUCCEEDED", partnerCorePartnerId: extractPartnerCorePartnerId(response) });
+      }
       await prisma.partnerEvent.update({
         where: { id: event.id },
         data: {
@@ -1517,16 +1532,21 @@ export async function retryPartnerCoreEvents(limit = 25) {
       });
       succeeded += 1;
     } catch (error) {
+      const invalid = event.type === "SIGNUP" && isInvalidReferral(error);
+      if (invalid && event.userId && event.externalId === `signup:${event.userId}`) {
+        await updateSignupAttribution(event.userId, { status: "SKIPPED" });
+      }
       await prisma.partnerEvent.update({
         where: { id: event.id },
         data: {
-          status: "FAILED",
+          status: invalid ? "SKIPPED" : "FAILED",
           error: error instanceof Error ? error.message : String(error),
           response: error instanceof PartnerCoreServiceError ? safeJson(error.payload) as Prisma.InputJsonValue : undefined,
           attempts: { increment: 1 }
         }
       });
-      failed += 1;
+      if (invalid) skipped += 1;
+      else failed += 1;
     }
   }
 

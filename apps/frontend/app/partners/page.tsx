@@ -332,6 +332,35 @@ export default function PartnersPage() {
   const identity = portalSession?.partner ?? dashboard?.partner ?? null;
   const status = statusCopy(identity?.status ?? "PENDING_REVIEW");
   const metrics = useMemo(() => metricsFromDashboard(dashboard), [dashboard]);
+  const partnerId = identity?.partnerCorePartnerId;
+
+  useEffect(() => {
+    if (!partnerId || loading || submitting || !["overview", "links", "results"].includes(tab)) return;
+    let active = true;
+    let pending = false;
+    let lastAttempt = 0;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || pending || Date.now() - lastAttempt < 5000) return;
+      pending = true;
+      lastAttempt = Date.now();
+      try {
+        const fresh = await partnerPortalApi.dashboard();
+        if (active && fresh.partner.partnerCorePartnerId === partnerId) setDashboard(fresh);
+      } catch {
+        // Keep the last confirmed figures if a background refresh is unavailable.
+      } finally { pending = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [partnerId, loading, submitting, tab]);
 
   const navigate = useCallback((nextTab: Tab) => {
     setTab(nextTab);
@@ -548,7 +577,7 @@ export default function PartnersPage() {
             <h1>{tabs().find((item) => item.id === tab)?.label}</h1>
             <p className="partner-header-copy">{tabDescriptions()[tab]}</p>
           </div>
-          <button className="partner-icon-button" onClick={() => void loadPortal()} disabled={loading || submitting} type="button" title={uiText("Обновить данные")}><RefreshCw size={18} /></button>
+          <button className="partner-icon-button" onClick={() => void loadPortal()} disabled={loading || submitting} type="button" title={uiText("Обновить данные")} aria-label={uiText("Обновить данные")}><RefreshCw size={18} /></button>
         </header>
 
         {error && <p className="partner-inline-error" role="alert">{error}</p>}

@@ -5,6 +5,7 @@ import { requireAdmin, requireSession, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
 import { partnerCommissionRoutes } from "./partnerCommissions.js";
 import { partnerCommissionTerms } from "../services/partnerCommissionTerms.js";
+import { recordPartnerReferralClick } from "../services/partnerReferralClicks.js";
 import {
   PartnerCoreServiceError,
   createPartnerCorePortalOffer,
@@ -156,6 +157,22 @@ const partnerPortalReviewSchema = z.object({
 });
 
 export async function partnerRoutes(app: FastifyInstance) {
+  app.post("/api/partners/referral-click", {
+    bodyLimit: 1024,
+    config: { rateLimit: { max: 40, timeWindow: "1 minute" } }
+  }, async (request, reply) => {
+    if (request.headers.origin !== new URL(env.APP_ORIGIN).origin) return reply.code(403).send();
+    const input = z.object({
+      code: z.string().regex(/^[A-Z0-9][A-Z0-9._-]{0,119}$/),
+      clickId: z.uuid()
+    }).strict().safeParse(request.body);
+    if (!input.success) return reply.code(400).send();
+    if (/(?:bot|crawler|spider|preview)/i.test(request.headers["user-agent"] ?? "")) return reply.code(204).send();
+    await recordPartnerReferralClick(input.data.code, input.data.clickId).catch(() => {
+      request.log.warn("Partner click could not be recorded");
+    });
+    return reply.code(204).send();
+  });
   await app.register(partnerCommissionRoutes);
   app.post("/api/partners/portal/register", async (request, reply) => {
     if (!isPartnerCoreConfigured()) return reply.code(503).send({ error: "Partner portal is temporarily unavailable" });
@@ -235,6 +252,7 @@ export async function partnerRoutes(app: FastifyInstance) {
   });
 
   app.get("/api/partners/portal/dashboard", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
     const session = await requirePartnerPortalSession(request, reply);
     if (!session) return;
     try {

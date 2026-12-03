@@ -260,7 +260,7 @@ export async function authRoutes(app: FastifyInstance) {
         properties: { method: "magic_link" }
       }
     });
-    await handleReferralSignup({
+    if (!existingMagicUser) await handleReferralSignup({
       userId: user.id,
       email: user.email,
       referralCode: normalizeReferralCode(body.referralCode),

@@ -1,5 +1,6 @@
 "use client";
 import { StarterBundleSettings } from "@/components/StarterBundleSettings";
+import { ReportFormatSettings } from "@/components/admin/ReportFormatSettings";
 import { useSiteText } from "@/lib/useSiteText";
 import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 
@@ -1593,6 +1594,7 @@ export function AdminConsole({ section }: { section: AdminSection }) {
             </div>
           </section>}
 
+          {section === "ai" && <ReportFormatSettings settings={settings} onSaved={refresh} />}
           {section === "ai" && <section id="admin-habits-ai" className="card stack admin-section-card">
             <div>
               <h2>{uiText("AI Навигатора привычек")}</h2>

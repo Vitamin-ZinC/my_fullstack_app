@@ -82,6 +82,7 @@ export type ReportFree = {
 };
 
 export type ReportFull = {
+  career_path?: import("#career-report").CareerReport;
   audio_analysis?: import("./audio.js").AudioSignalAnalysis;
   profession: string;
   summary: string;
@@ -99,6 +100,8 @@ export type ReportFull = {
   career_action: string;
   final_insight: string;
 };
+
+export * from "#career-report";
 
 export type AuthUser = {
   id: string;

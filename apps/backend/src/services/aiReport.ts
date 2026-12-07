@@ -17,6 +17,7 @@ import { audioSignalSchema } from "./audioSignalSchema.js";
 import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
 import { getOpenAiApiKey, getOpenAiClient, hasOpenAiClient } from "./openaiClient.js";
 import { isLikelyAudio, transcribeAudioAsset } from "./audioTranscription.js";
+import { buildCareerMessages, careerEvidence, careerJsonSchema, careerPromptRevision, parseCareerDraft, readCareerReport } from "./careerReport.js";
 import {
   asyncCompletionRetryDelay,
   isAsyncCompletionPollingTimeoutError,
@@ -32,6 +33,7 @@ type ReportContext = {
   locale: string;
   answers: IkigaiAnswers;
   mediaAssets: MediaAsset[];
+  reportFormatVersion?: number;
   serialCompletions?: { spacingMs?: number; retryDelayMs?: number };
   completionAttemptNonce?: string;
   onProgress?: (event: { progress: number; stage: string; log: string }) => void;
@@ -681,9 +683,25 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   const report = mergeFullReportParts(diagnostics, { ...directions, top_roles: initialRoles }, supplementedRoles, normalizeUiLocale(context.locale));
   // Only trusted DSP output is attached here, after parsing all model responses.
   if (voiceMetrics?.acoustics) report.audio_analysis = voiceMetrics.acoustics;
+  if (context.reportFormatVersion === 2) {
+    reportProgress(context, 96, "Готовим карьерный маршрут...", "Preparing the career roadmap...");
+    const locale = normalizeUiLocale(context.locale);
+    const evidence = careerEvidence(transcript, context.answers);
+    const messages = buildCareerMessages(locale, evidence);
+    const career = await runPart("Карьерный маршрут готов.", "Career roadmap completed.", () => requestReportCompletion({
+      systemPrompt: messages.systemPrompt,
+      userContent: [{ type: "text", text: messages.userContent }],
+      analysisId: context.analysisId,
+      completionAttemptNonce: context.completionAttemptNonce,
+      tier: "FULL",
+      promptVersion: careerPromptRevision
+    }, false, "full_career_v2", "orken_career_report_v2", careerJsonSchema, useCompatibleAsync, 6000,
+    content => parseCareerDraft(parseCompletionJson(content), evidence, locale)));
+    report.career_path = career.report;
+  }
   const fullPromptVersion = Math.max(diagnosticsCompletion.promptVersion, directionsCompletion.promptVersion, supplementPromptVersion);
   const promptVersion = Math.max(freeCompletion.promptVersion, fullPromptVersion);
-  reportProgress(context, 96, "Собираем итоговый отчёт...", "Assembling the final report...");
+  reportProgress(context, Math.max(96, generationProgress), "Собираем итоговый отчёт...", "Assembling the final report...");
 
   return {
     reportFree: freeCompletion.report,
@@ -902,6 +920,8 @@ export function normalizeFullReportValue(value: unknown, locale: UiLocale = "ru"
   const report: ReportFull = reportFullSchema.parse(completeFullReportCandidate(value, locale));
   const measured = audioSignalSchema.safeParse(isRecord(value) ? value.audio_analysis : undefined);
   if (measured.success) report.audio_analysis = measured.data;
+  const careerPath = readCareerReport(isRecord(value) ? value.career_path : undefined);
+  if (careerPath) report.career_path = careerPath;
   const seenRoleNames = new Set<string>();
   const sortedRoles = [...report.top_roles]
     .sort((left, right) => right.match - left.match)

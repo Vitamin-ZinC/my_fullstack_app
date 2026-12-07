@@ -54,7 +54,7 @@ export async function createAdminSessionToken() {
     .sign(adminSessionSecret());
 }
 
-async function verifyAdminSessionToken(token: string | undefined) {
+export async function verifyAdminSessionToken(token: string | undefined) {
   if (!token) return false;
   try {
     const { payload } = await jwtVerify(token, adminSessionSecret(), { subject: "admin" });

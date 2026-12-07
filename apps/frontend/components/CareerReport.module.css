@@ -1,0 +1,61 @@
+.content, .section, .item, .fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.content { gap: 32px; }
+.section { scroll-margin-top: 85px; }
+.content :is(h2, h3, h4, p, dl, dd) { margin: 0; }
+.content ul, .content ol { margin: 0; padding-inline-start: 1.4em; }
+.content li + li { margin-top: 4px; }
+.goal { font-size: 1.25rem; font-weight: 650; }
+.fields dt, .checkpoints dt { font-weight: 650; }
+.content a { text-decoration: underline; text-underline-offset: 3px; }
+.note { font-size: 0.875rem; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.item {
+  align-content: start;
+  border: 1px solid rgba(148, 181, 205, 0.28);
+  border-radius: 8px;
+  padding: 16px;
+  background: rgba(25, 45, 59, 0.36);
+}
+
+.checkpoints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.printMap { display: none; }
+
+@media print {
+  :global(.report-page).printRoot { display: block; break-inside: auto; }
+  .printRoot :global(.report-section) { break-inside: auto; }
+  .printRoot :global(.report-hero) { min-height: 0; break-after: avoid; margin-bottom: 10pt; }
+  :global(body):has(.printRoot) :global(.language-bar),
+  .printRoot :global(.habit-bridge-card),
+  .printRoot :global(.report-toc),
+  .printRoot :global(.report-map-section) { display: none; }
+  .printMap { display: block; color: #141414; }
+  .printMap h2 { break-after: avoid; }
+  .printMap dl > div { break-inside: avoid; margin-block: 4pt; }
+  .printMap dt { font-weight: 650; }
+  .printMap dd { margin-inline: 0; }
+  .content, .section, .grid, .item { display: block; color: #141414; }
+  .section + .section { margin-top: 16pt; }
+  .content :is(h2, h3, h4) { color: #141414; break-after: avoid; }
+  .content :is(p, dl, ol, ul) { margin-block: 4pt; }
+  .content a { color: #154e64; }
+  .item { break-inside: avoid; margin-block: 6pt; padding: 8pt; background: #fff; border-color: #bac9d0; }
+  .fields { display: block; }
+  .fields div { margin-block: 4pt; }
+}

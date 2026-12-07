@@ -1,0 +1,1 @@
+ALTER TABLE "Analysis" ADD COLUMN "reportFormatVersion" INTEGER NOT NULL DEFAULT 1;

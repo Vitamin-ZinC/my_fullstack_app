@@ -4,15 +4,59 @@ const cors = { 'access-control-allow-origin': base, 'access-control-allow-creden
 const freeReport = { profession: 'Research lead', summary: 'You described research projects and explaining complex ideas to others.', key_insight: 'Try a short research brief and ask one colleague for feedback on clarity.', ikigai_scores: { love: 70, good_at: 75, world_needs: 65, paid_for: 60 }, paid_report_teaser: 'SENTINEL duplicate five roles', paid_report_preview: ['SENTINEL duplicate five roles', 'SENTINEL duplicate five roles', 'SENTINEL duplicate five roles', '30-day plan'] };
 const diagnosticValue = 'Your result: Clear presentation. What it means: Useful for explaining an idea. Recommendation: Test a short work presentation and ask for feedback.';
 const fullReport = { ...freeReport, voice_analysis: { pace: diagnosticValue }, face_analysis: { communication: diagnosticValue }, top_roles: Array.from({ length: 5 }, (_, i) => ({ name: `Research direction ${i + 1}`, match: 85 - i * 5, why: 'Explore this practical direction through a small work experiment.', strengths: 'Explaining complex information.', risks: 'Validate the context before committing.', voiceEvidence: diagnosticValue, faceEvidence: diagnosticValue })), ikigai_zones: Object.fromEntries(['passion', 'mission', 'profession', 'vocation', 'ikigai'].map(id => [id, { title: id, insight: 'Your story connects research with practical explanations.', recommendation: 'Test one short project.' }])), career_action: 'Week 1: prepare a brief. Week 2: gather feedback. Week 3: test a second task. Week 4: review the outcome.', final_insight: 'Compare your experience with feedback from the practical experiments.' };
-async function mockReports(page, { priceFails = false, acoustics } = {}) {
+async function mockReports(page, { priceFails = false, acoustics, careerPath } = {}) {
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (path.endsWith('/payments/config')) return route.fulfill({ status: priceFails ? 503 : 200, headers: cors, json: priceFails ? { error: 'Unavailable' } : { priceLabel: '$7' } });
-    const body = path.endsWith('/report/free') ? { reportFree: freeReport } : path.endsWith('/report/full') ? { reportFull: { ...fullReport, ...(acoustics ? { audio_analysis: acoustics } : {}) } } : path.endsWith('/habits/config') ? { trialDays: 14, priceLabel: '$8' } : { locale: 'ru', value: null, enabled: false };
+    const body = path.endsWith('/report/free') ? { reportFree: freeReport } : path.endsWith('/report/full') ? { reportFull: { ...fullReport, ...(acoustics ? { audio_analysis: acoustics } : {}), ...(careerPath ? { career_path: careerPath } : {}) } } : path.endsWith('/habits/config') ? { trialDays: 14, priceLabel: '$8' } : { locale: 'ru', value: null, enabled: false };
     return route.fulfill({ json: body, headers: cors });
   });
 }
+
+test('career report V2 separates catalog roles and future hypotheses, and prints without navigation', async ({ page }, info) => {
+  const ids = ['13-1111.00', '13-1161.00', '15-2051.01'];
+  const names = ['Management Analyst', 'Market Research Analyst', 'Business Intelligence Analyst'];
+  const careerPath = {
+    formatVersion: 2, promptRevision: 1, goal: 'Create a process improvement brief grounded in feedback.',
+    rationale: 'Try a focused extension of your work with reports.', artifact: 'A brief and a feedback log',
+    recommendedRoleId: ids[0],
+    marketRoles: ids.map((roleId, index) => ({ roleId, title: names[index], sourceUrl: 'https://www.onetonline.org/link/summary/' + roleId,
+      searchTerms: [names[index], 'Career analyst'], why: 'Your report writing experience can be applied to this type of work.',
+      sampleDay: 'Review process notes and discuss what to improve.', skillsToCheck: ['Writing', 'Analysis', 'Interviewing'],
+      experiment: 'Draft a two-page outline and show it to a colleague.' })),
+    hypotheses: ['Workflow prototyper', 'Feedback scenario designer'].map(title => ({ title, baseRoleId: ids[0], opportunity: 'Try a small new working format.', experiment: 'Build a working example.', successCheck: 'Get one colleague to test it.' })),
+    risks: ['Unclear scope', 'No external input', 'Unclear decision'].map(signal => ({ signal, impact: 'The brief may not be actionable.', action: 'Set a criterion with a colleague.', check: 'Record a criterion.' })),
+    metrics: ['Drafts', 'Feedback conversations', 'Test cases'].map(label => ({ label, unit: 'count', day7: 0, day14: 1, day30: 2 })),
+    weeks: ['Select a process', 'Create a draft', 'Review the draft', 'Publish the brief'].map(goal => ({
+      goal, whyNow: 'Keep the goal small enough to test.', deliverable: 'Collect work in a brief.', doneWhen: 'A colleague has read the draft.',
+      actions: [{ task: 'Draft a review question.', minutes: 15 }, { task: 'Work through an example.', minutes: 30 }]
+    })),
+    minimumAction: 'Note one improvement opportunity.', nextReview: 'Compare the first and last versions against feedback.'
+  };
+  await mockReports(page, { careerPath });
+  for (const lang of ['ru', 'en']) {
+    await page.goto(base + '/report/career/full?lang=' + lang);
+    await expect(page.getByTestId('career-report-v2')).toBeVisible();
+    await expect(page.locator('#career-roles article')).toHaveCount(3);
+    await expect(page.locator('#career-roles article a[href^="https://www.onetonline.org/"]')).toHaveCount(3);
+    await expect(page.locator('#career-ideas article')).toHaveCount(2);
+    await expect(page.locator('#career-plan ol')).toHaveCount(4);
+    await expect(page.locator('.role-card')).toHaveCount(0);
+    for (const width of [360, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.report-toc')).toBeHidden();
+    await expect(page.locator('.language-bar')).toBeHidden();
+    await expect(page.locator('.report-map-section')).toBeHidden();
+    await expect(page.getByTestId('save-report-pdf-button')).toBeHidden();
+    await expect(page.locator('#career-plan')).toBeVisible();
+    await page.pdf({ path: info.outputPath(`career-${lang}.pdf`), format: 'A4', margin: { top: '12mm', bottom: '12mm', left: '12mm', right: '12mm' }, printBackground: true });
+    await page.emulateMedia({ media: 'screen' });
+  }
+});
 
 test('diagnostic shell is full width with one scroll surface at all breakpoints', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: { priceLabel: '$3', locale: 'ru', value: null, enabled: false } }));

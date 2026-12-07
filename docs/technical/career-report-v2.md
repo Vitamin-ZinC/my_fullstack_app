@@ -1,0 +1,8 @@
+# Career report V2 rollout
+
+- `Analysis.reportFormatVersion` is fixed at creation; the additive migration defaults every existing analysis to V1. Do not rerun or overwrite existing reports to roll out V2. `Report.promptVersion` still tracks the classic shared pipeline; `career_path.promptRevision` tracks the V2 prompt independently.
+- Back up production, apply the migration, then deploy backend, worker and frontend together. No setting means V1. Do not apply a public rollout automatically.
+- In **Admin > AI > Report format**, select **V2: Admin preview**. Use **Try V2 diagnostic** in the same browser tab and unlock the test result through the existing promo flow. The backend verifies the admin session before pinning V2. All other diagnostics continue to use V1.
+- Verify newly generated reports with explicit occupation and no occupation, in RU and EN, with and without a submitted photo where supported. Verify three catalog-backed roles, two labeled hypotheses, three numeric goal checkpoints and four distinct weeks. Use the existing recording measurements only when available. Check paid access and compare A4 output without navigation. A missing or malformed V2 result must fail the V2 generation rather than publish a sample.
+- The first catalog is a deliberately bounded O*NET selection. Its occupation profiles document the role, not demand or current job openings. Do not claim market demand without dated regional evidence.
+- After acceptance, choose **V2: All new diagnostics**. To roll back, reselect **V1: Classic**. Keep the V2-aware reader deployed so completed V2 reports remain visible; existing or already-started analyses are not reclassified.

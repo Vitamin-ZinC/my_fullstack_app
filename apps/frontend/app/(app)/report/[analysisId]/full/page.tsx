@@ -8,18 +8,21 @@ import { useEffect, useState } from "react";
 import type { HabitConfigResponse, IkigaiScores, ReportFull } from "@levelup/contracts";
 import { IkigaiPremiumMap } from "@/components/IkigaiPremiumMap";
 import { AudioSignalPanel } from "@/components/AudioSignalPanel";
+import { CareerReportContent, CareerReportNavigation, CareerReportPrintMap } from "@/components/CareerReport";
+import careerStyles from "@/components/CareerReport.module.css";
 import { api, ApiRequestError, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
 
 type DiagnosticMapKey = keyof Pick<IkigaiScores, "love" | "good_at" | "paid_for" | "world_needs">;
 
 export default function FullReportPage() {
-  useUiLocale();
+  const locale = useUiLocale();
   const siteText = useSiteText();
   const text = siteText.report.full;
   const habitsText = siteText.habits;
   const { analysisId } = useParams<{ analysisId: string }>();
   const [report, setReport] = useState<ReportFull | null>(null);
+  const careerPath = report?.career_path;
   const [habitConfig, setHabitConfig] = useState<HabitConfigResponse | null>(null);
   const [error, setError] = useState("");
   const visibleToc = text.toc;
@@ -67,20 +70,32 @@ export default function FullReportPage() {
   }
 
   return (
-    <article className="report-page stack" data-testid="full-report-page">
+    <article className={`report-page stack${careerPath ? " " + careerStyles.printRoot : ""}`} data-testid="full-report-page">
       <section className="report-hero">
         <div className="report-eyebrow">{text.eyebrow}</div>
-        <h1 className="report-title">{text.title}</h1>
-        <p className="report-lead">{report?.profession ?? text.loading}</p>
-        <nav className="report-toc">
+        <h1 className="report-title">{careerPath ? (locale === "en" ? "Career roadmap" : "Карьерный маршрут") : text.title}</h1>
+        {!careerPath && <p className="report-lead">{report?.profession ?? text.loading}</p>}
+        {careerPath ? <CareerReportNavigation locale={locale} /> : <nav className="report-toc">
           {visibleToc.map((item, index) => (
             <a key={item} href={`#section-${index}`}>{item}</a>
           ))}
-        </nav>
+        </nav>}
       </section>
 
       {report && (
         <>
+          {careerPath ? <>
+            <CareerReportContent value={careerPath} locale={locale} />
+            {report.audio_analysis && <section className="report-section">
+              <h2>{locale === "en" ? "Recording measurements" : "Паспорт записи"}</h2>
+              <AudioSignalPanel value={report.audio_analysis} />
+            </section>}
+            <section className="report-section report-map-section">
+              <h2>{locale === "en" ? "Ikigai map" : "Карта Икигай"}</h2>
+              <IkigaiPremiumMap zoneOverrides={report.ikigai_zones} />
+            </section>
+            <CareerReportPrintMap zones={report.ikigai_zones} locale={locale} />
+          </> : <>
           <section id="section-0" className="report-section report-map-section">
             <h2>{visibleSections[0]}</h2>
             <p className="report-map-hint">{text.mapHint}</p>
@@ -154,6 +169,7 @@ export default function FullReportPage() {
             <h2>{visibleSections[7]}</h2>
             <p className="report-lead">{report.final_insight}</p>
           </section>
+          </>}
           <section className="habit-bridge-card">
             <div className="habit-bridge-kicker">
               {habitConfig?.trialDays
@@ -242,11 +258,11 @@ function storeHabitProfile(report: ReportFull, habitConfig: HabitConfigResponse 
     source: "orken-life-full-report",
     weakZone,
     archetype: report.profession,
-    topRole: topRole?.name || report.profession,
+    topRole: report.career_path?.marketRoles.find(role => role.roleId === report.career_path?.recommendedRoleId)?.title || topRole?.name || report.profession,
     strengths: splitStrengths(topRole?.strengths || report.summary),
     faceInsight: topRole?.faceEvidence || report.face_analysis.communication,
     voiceInsight: topRole?.voiceEvidence || report.voice_analysis.communication,
-    careerAction: report.career_action,
+    careerAction: report.career_path ? report.career_path.weeks.map(week => week.deliverable).join("\n") : report.career_action,
     finalInsight: report.final_insight,
     subscriptionPrice: habitConfig?.priceLabel ?? "$8"
   };

@@ -26,6 +26,7 @@ import { buildFallbackFreeReport, buildFallbackReport } from "../services/report
 import { normalizeUiLocale } from "@levelup/contracts";
 import { recordTrafficConversion, recordTrafficReportPaid } from "../services/webTraffic.js";
 import { handleReferralSignup } from "../services/partnerCore.js";
+import { resolveNewReportFormat } from "../services/reportFormat.js";
 
 const ikigaiAnswersSchema = z.object({
   love: z.array(z.string()),
@@ -64,11 +65,13 @@ export async function analysisRoutes(app: FastifyInstance) {
     const locale = (body.locale ?? session.locale ?? getRequestedLocale(request)).slice(0, 12);
     const media = await createMediaUploadUrls(body.audioMimeType);
     const consentedAt = new Date();
+    const reportFormatVersion = await resolveNewReportFormat(request.headers["x-admin-session"]);
     const analysis = await prisma.analysis.create({
       data: {
         sessionId: session.id,
         userId: session.userId,
         locale,
+        reportFormatVersion,
         audioConsentAt: consentedAt,
         audioKey: media.audioKey,
         photoKey: media.photoKey,
@@ -285,6 +288,9 @@ export async function analysisRoutes(app: FastifyInstance) {
     if (!analysis.reportFull) return reply.code(409).send({ error: "Full report is not available" });
     await recordTrafficReportPaid(request, analysis.id, analysis.payment);
     const reportFull = normalizeFullReportValue(analysis.reportFull, normalizeUiLocale(analysis.locale));
+    if (analysis.reportFormatVersion === 2 && !reportFull.career_path) {
+      return reply.code(409).send({ error: "Career roadmap is not available" });
+    }
     await prisma.analyticsEvent.create({
       data: {
         name: "full_report_viewed",
@@ -473,6 +479,7 @@ export async function analysisRoutes(app: FastifyInstance) {
     if (!admin) return;
     const params = z.object({ id: z.string() }).parse(request.params);
     const analysis = await prisma.analysis.findUniqueOrThrow({ where: { id: params.id } });
+    if (analysis.reportFormatVersion === 2) return reply.code(409).send({ error: "V2 requires real report generation" });
     const answers = ikigaiAnswersSchema.parse(analysis.ikigaiAnswers ?? {
       love: [], good_at: [], world_needs: [], paid_for: []
     });

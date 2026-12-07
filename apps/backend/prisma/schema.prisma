@@ -93,6 +93,7 @@ model Analysis {
   reportFree    Json?
   reportFull    Json?
   reportVersion Int             @default(1)
+  reportFormatVersion Int       @default(1)
   audioConsentAt DateTime?
   faceConsentAt  DateTime?
   createdAt     DateTime        @default(now())

@@ -1801,22 +1801,25 @@ function buildProgramProfile(report: unknown) {
   const full = asFullReport(report);
   const free = asReportPreview(report);
   const topRole = full?.top_roles?.[0];
+  const career = readCareerReport(full?.career_path);
+  const recommended = career?.marketRoles.find(role => role.roleId === career.recommendedRoleId);
   const weakZone = full?.ikigai_scores ? weakestIkigaiZone(full.ikigai_scores) : null;
   const profession = full?.profession ?? free?.profession ?? "Икигай-направление";
+  const targetRole = recommended?.title ?? topRole?.name ?? profession;
   return {
-    title: `Путь привычек: ${topRole?.name ?? profession}`,
+    title: `Путь привычек: ${targetRole}`,
     weakZone,
     archetype: profession,
-    topRole: topRole?.name ?? profession,
-    careerAction: full?.career_action ?? null,
-    finalInsight: full?.final_insight ?? free?.summary ?? null,
+    topRole: targetRole,
+    careerAction: career?.weeks.map(week => week.deliverable).join("\n") ?? full?.career_action ?? null,
+    finalInsight: career?.nextReview ?? full?.final_insight ?? free?.summary ?? null,
     raw: JSON.parse(JSON.stringify({
       profession,
-      topRole: topRole?.name,
+      topRole: recommended?.title ?? topRole?.name,
       weakZone,
       summary: full?.summary ?? free?.summary,
-      strengths: topRole?.strengths,
-      risks: topRole?.risks
+      strengths: career ? undefined : topRole?.strengths,
+      risks: career?.risks.map(risk => risk.signal).join("; ") ?? topRole?.risks
     }))
   };
 }
@@ -1887,6 +1890,7 @@ function asReportPreview(value: unknown): { profession?: string; summary?: strin
 }
 
 function asFullReport(value: unknown): {
+  career_path?: unknown;
   profession?: string;
   summary?: string;
   career_action?: string;
@@ -1896,6 +1900,7 @@ function asFullReport(value: unknown): {
 } | null {
   if (!value || typeof value !== "object") return null;
   return value as {
+    career_path?: unknown;
     profession?: string;
     summary?: string;
     career_action?: string;
@@ -2065,6 +2070,7 @@ function summarizeProgramForNavigator(program: any) {
 
 function summarizeReportForNavigator(analysis: { id: string; completedAt: Date | null; reportFree: unknown; reportFull: unknown }) {
   const full = asFullReport(analysis.reportFull);
+  const career = readCareerReport(full?.career_path);
   const free = asReportPreview(analysis.reportFull) ?? asReportPreview(analysis.reportFree);
   const report = (analysis.reportFull && typeof analysis.reportFull === "object" ? analysis.reportFull : analysis.reportFree) as any;
   return {
@@ -2072,9 +2078,9 @@ function summarizeReportForNavigator(analysis: { id: string; completedAt: Date |
     completedAt: analysis.completedAt?.toISOString() ?? null,
     profession: full?.profession ?? free?.profession ?? null,
     summary: full?.summary ?? free?.summary ?? null,
-    topRoles: full?.top_roles?.slice(0, 3).map((role) => role.name).filter(Boolean) ?? [],
-    careerAction: full?.career_action ?? null,
-    finalInsight: full?.final_insight ?? null,
+    topRoles: career?.marketRoles.map(role => role.title) ?? full?.top_roles?.slice(0, 3).map((role) => role.name).filter(Boolean) ?? [],
+    careerAction: career?.weeks.map(week => week.deliverable).join("\n") ?? full?.career_action ?? null,
+    finalInsight: career?.nextReview ?? full?.final_insight ?? null,
     voice: summarizeUnknown(report?.voice_analysis ?? report?.voiceProfile ?? report?.voice),
     face: summarizeUnknown(report?.face_analysis ?? report?.faceProfile ?? report?.face)
   };
@@ -2249,3 +2255,4 @@ function buildFallbackReply(context: NavigatorContext, memory?: Awaited<ReturnTy
   }
   return "Я рядом. Пока у меня мало сохраненных данных о тебе, но можем начать с состояния, фокуса или первого мягкого шага без диагностики. Что сейчас важнее всего разобрать?";
 }
+import { readCareerReport } from "../services/careerReport.js";

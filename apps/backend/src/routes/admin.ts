@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { validateSiteContent } from "@levelup/contracts";
+import { REPORT_FORMAT_MODES, REPORT_FORMAT_SETTING, validateSiteContent } from "@levelup/contracts";
 import { env } from "../env.js";
 import { createAdminSessionToken, requireAdmin, verifyAdminPassword, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
@@ -426,6 +426,9 @@ export async function adminRoutes(app: FastifyInstance) {
   app.put("/api/admin/settings/:key", async (request, reply) => {
     const params = z.object({ key: z.string().min(1).max(120) }).parse(request.params);
     const body = settingSchema.parse(request.body);
+    if (params.key === REPORT_FORMAT_SETTING && !z.enum(REPORT_FORMAT_MODES).safeParse(body.value).success) {
+      return reply.code(400).send({ error: "Invalid report format mode" });
+    }
     if (params.key === STARTER_BUNDLE_KEY && !starterBundleSchema.safeParse(body.value).success) {
       return reply.code(400).send({ error: "Invalid starter bundle configuration" });
     }

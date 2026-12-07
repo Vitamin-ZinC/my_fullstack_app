@@ -21,7 +21,7 @@ export const worker = new Worker("analysis", async (job) => {
     include: { mediaAssets: true }
   });
   const answers = analysis.ikigaiAnswers as any;
-  const allowFallbackReport = allowSampleReport(env.NODE_ENV, env.DEV_TOOLS_ENABLED, env.AI_REPORT_FALLBACK_ENABLED);
+  const allowFallbackReport = analysis.reportFormatVersion !== 2 && allowSampleReport(env.NODE_ENV, env.DEV_TOOLS_ENABLED, env.AI_REPORT_FALLBACK_ENABLED);
   let report = allowFallbackReport ? buildFallbackReport(answers, normalizeUiLocale(analysis.locale)) : null;
   let reportFree = report ? buildFallbackFreeReport(report, normalizeUiLocale(analysis.locale)) : null;
   let reportModel = allowFallbackReport ? "fallback" : "";
@@ -42,6 +42,7 @@ export const worker = new Worker("analysis", async (job) => {
       locale: analysis.locale,
       answers,
       mediaAssets: analysis.mediaAssets,
+      reportFormatVersion: analysis.reportFormatVersion,
       onProgress: queueReportProgress
     });
     await reportProgressQueue;
@@ -68,6 +69,7 @@ export const worker = new Worker("analysis", async (job) => {
           properties: JSON.parse(JSON.stringify({
             model: generated.model,
             promptVersions: generated.promptVersions,
+            reportFormatVersion: analysis.reportFormatVersion,
             splitPipeline: true,
             roleGeneration: generated.roleGeneration,
             completions: generated.telemetry

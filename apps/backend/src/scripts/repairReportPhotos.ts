@@ -69,7 +69,7 @@ async function main() {
         // Do not enqueue the normal worker: a failed regeneration must leave the
         // existing DONE report available. Only commit a complete verified result.
         const generated = await generateOpenAiReport({
-          analysisId: analysis.id, locale: analysis.locale,
+          analysisId: analysis.id, locale: analysis.locale, reportFormatVersion: analysis.reportFormatVersion,
           answers: (analysis.ikigaiAnswers ?? { love: [], good_at: [], world_needs: [], paid_for: [] }) as IkigaiAnswers,
           mediaAssets: analysis.mediaAssets,
           serialCompletions: { spacingMs: 60000, retryDelayMs: 60000 }

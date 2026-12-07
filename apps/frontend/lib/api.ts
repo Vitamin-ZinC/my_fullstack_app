@@ -1,3 +1,4 @@
+import { CAREER_PREVIEW_KEY } from "@levelup/contracts";
 import type {
   AdminGiftDaysResponse,
   AdminCoachPartnershipLead,
@@ -608,14 +609,23 @@ export const api = {
     storeSession(result);
     return result;
   },
-  createAnalysis: (audioMimeType = "audio/webm") => withFreshGuestSessionRetry(() => request<{
-    analysisId: string;
-    audioUploadUrl: string;
-    photoUploadUrl: string;
-  }>("/api/analyses", {
+  createAnalysis: async (audioMimeType = "audio/webm") => {
+    let previewSession: string | null = null;
+    try {
+      if (sessionStorage.getItem(CAREER_PREVIEW_KEY) === "1") previewSession = sessionStorage.getItem("levelup_admin_session");
+    } catch { /* Browser storage is not required for normal diagnostics. */ }
+    const result = await withFreshGuestSessionRetry(() => request<{
+      analysisId: string;
+      audioUploadUrl: string;
+      photoUploadUrl: string;
+    }>("/api/analyses", {
       method: "POST",
+      ...(previewSession ? { headers: { "x-admin-session": previewSession } } : {}),
       body: JSON.stringify({ locale: getStoredLocale(), audioConsent: true, audioMimeType })
-    })),
+    }));
+    try { sessionStorage.removeItem(CAREER_PREVIEW_KEY); } catch { /* Nothing to clear. */ }
+    return result;
+  },
   confirmAnalysis: (analysisId: string, ikigaiAnswers: IkigaiAnswers, clientMetrics?: AnalysisClientMetrics) => request<{ status: string; jobId: string }>(`/api/analyses/${analysisId}/confirm`, {
     method: "POST",
     body: JSON.stringify({ ikigaiAnswers, ...(clientMetrics ? { clientMetrics } : {}) })

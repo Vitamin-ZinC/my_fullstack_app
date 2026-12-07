@@ -313,7 +313,7 @@ export function partnerPortalDashboard(value: unknown, fallback: PartnerPortalId
   return {
     partner: identity,
     commissionTerms: partnerCommissionTerms(sanitized, identity.partnerCorePartnerId),
-    metrics: recordAt(sanitized, "metrics", "summary", "stats"),
+    metrics: { ...recordAt(sanitized, "metrics", "summary", "stats"), ...recordAt(sanitized, "overview") },
     referralLinks: arrayAt(sanitized, "referralLinks", "referral_links", "links").map(partnerPortalReferralLink),
     offers: arrayAt(sanitized, "offers", "placements", "rewardPlacements"),
     registrations,

@@ -737,7 +737,7 @@ function privacySecret() {
 export function normalizeReferralCode(value: unknown) {
   if (typeof value !== "string") return null;
   const code = value.trim().toUpperCase();
-  if (!code || code.length > 120 || !/^[A-Z0-9._-]+$/.test(code)) return null;
+  if (code.length > 120 || !/^[A-Z0-9._-]+$/.test(code) || !/[A-Z0-9]/.test(code)) return null;
   return code;
 }
 

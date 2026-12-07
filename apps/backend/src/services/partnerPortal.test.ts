@@ -282,3 +282,14 @@ test("Partner portal normalizes registration and payment aliases without losing 
   assert.deepEqual(dashboard.leads, dashboard.registrations);
   assert.deepEqual(dashboard.conversions, dashboard.payments);
 });
+
+test("live Core overview preserves clicks, zero signups and real payout labels", () => {
+  const dashboard = partnerPortalDashboard({
+    overview: { clicks: 7, signups: 0, paidConversions: 2, payableLabel: "EUR 12", pendingPayoutLabel: "EUR 3", paidPayoutLabel: "EUR 4" },
+    metrics: { clicks: 0, legacyCounter: 11 },
+    referralLinks: [{ code: "-ORKEN", clicks: "7", url: "https://go.enchantstartup.com/-orken" }]
+  }, { partnerCorePartnerId: "partner_123", status: "APPROVED" });
+  assert.deepEqual(dashboard.metrics, { clicks: 7, signups: 0, paidConversions: 2, payableLabel: "EUR 12", pendingPayoutLabel: "EUR 3", paidPayoutLabel: "EUR 4", legacyCounter: 11 });
+  assert.equal(dashboard.referralLinks[0]?.url, "https://orken.life/?ref=-ORKEN");
+  assert.equal(dashboard.referralLinks[0]?.clicks, "7");
+});

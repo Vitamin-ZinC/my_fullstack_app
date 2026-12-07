@@ -32,31 +32,37 @@ test("tracks an eligible ORKEN arrival once without consent or browser identity 
       ],
       referralLinks: [
         { code: "ORKEN-LINK", program_id: "prog-orken-life", project_id: "orken", status: "active" },
+        { code: "-ORKEN", program_id: "prog-orken-life", project_id: "orken", status: "active" },
         { code: "FOREIGN-LINK", program_id: "foreign-program", project_id: "foreign", status: "active" }
       ]
     });
-    assert.equal(url.toString(), "https://affilate.enchantstartup.com/go/ORKEN-LINK");
+    assert.ok(["https://affilate.enchantstartup.com/go/ORKEN-LINK", "https://affilate.enchantstartup.com/go/-ORKEN"].includes(url.toString()));
     assert.equal(init?.redirect, "manual");
     assert.equal(init?.headers, undefined);
     redirects += 1;
-    return new Response(null, { status: 302, headers: { location: "https://orken.life/?ref=ORKEN-LINK" } });
+    return new Response(null, { status: 302, headers: { location: "https://orken.life/?ref=" + url.pathname.split("/").at(-1) } });
   });
   const app = Fastify();
   t.after(() => app.close());
   await app.register(partnerRoutes);
   const clickId = randomUUID();
-  const send = (code: string, origin = "https://orken.life", agent = "Mozilla/5.0") => app.inject({
-    method: "POST", url: "/api/partners/referral-click", payload: { code, clickId },
+  const send = (code: string, origin = "https://orken.life", agent = "Mozilla/5.0", arrival = clickId) => app.inject({
+    method: "POST", url: "/api/partners/referral-click", payload: { code, clickId: arrival },
     headers: { origin, dnt: "1", "user-agent": agent }
   });
   assert.equal((await send("ORKEN-LINK", "https://foreign.example")).statusCode, 403);
   assert.equal((await send("../x")).statusCode, 400);
+  assert.equal((await send("..")).statusCode, 400);
   assert.equal((await send("ORKEN-LINK", undefined, "preview bot")).statusCode, 204);
   assert.equal((await send("FOREIGN-LINK")).statusCode, 204);
   assert.equal(redirects, 0);
   const responses = await Promise.all([send("ORKEN-LINK"), send("ORKEN-LINK")]);
   assert.ok(responses.every(response => response.statusCode === 204 && !response.headers["set-cookie"]));
   assert.equal(redirects, 1);
+  const dashArrival = randomUUID();
+  assert.equal((await send("-orken", undefined, undefined, dashArrival)).statusCode, 204);
+  assert.equal((await send("-ORKEN", undefined, undefined, dashArrival)).statusCode, 204);
+  assert.equal(redirects, 2);
 });
 
 test("new customer signup uses the Core program without a local plan and an outage retries once", async t => {

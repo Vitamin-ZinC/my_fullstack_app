@@ -22,6 +22,7 @@ import {
   isPartnerCoreConfigured,
   loginPartnerCorePortal,
   logoutPartnerCorePortal,
+  normalizeReferralCode,
   redeemPartnerOffer,
   registerPartnerCorePortal,
   submitPartnerCorePortalOfferReview,
@@ -163,12 +164,14 @@ export async function partnerRoutes(app: FastifyInstance) {
   }, async (request, reply) => {
     if (request.headers.origin !== new URL(env.APP_ORIGIN).origin) return reply.code(403).send();
     const input = z.object({
-      code: z.string().regex(/^[A-Z0-9][A-Z0-9._-]{0,119}$/),
+      code: z.string().max(120),
       clickId: z.uuid()
     }).strict().safeParse(request.body);
     if (!input.success) return reply.code(400).send();
+    const code = normalizeReferralCode(input.data.code);
+    if (!code) return reply.code(400).send();
     if (/(?:bot|crawler|spider|preview)/i.test(request.headers["user-agent"] ?? "")) return reply.code(204).send();
-    await recordPartnerReferralClick(input.data.code, input.data.clickId).catch(() => {
+    await recordPartnerReferralClick(code, input.data.clickId).catch(() => {
       request.log.warn("Partner click could not be recorded");
     });
     return reply.code(204).send();

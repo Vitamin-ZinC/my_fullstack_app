@@ -676,10 +676,13 @@ function LinksSection({ links, commissionTerms, linkName, setLinkName, submittin
       <div className="partner-panel-head"><div><h2>{uiText("Готовые ссылки")}</h2><p>{uiText("Используйте отдельную ссылку для каждого канала, чтобы сравнивать результат.")}</p></div></div>
       <div className="partner-row-list">{links.length === 0 ? <EmptyState text={uiText("Пока нет ссылок. Создайте первую ссылку выше.")} /> : links.map((link, index) => {
         const url = readValue(link, ["url", "href", "referralUrl", "referral_url"]);
+        const clicks = readValue(link, ["clicks", "linkClicks", "link_clicks"]);
         const status = statusCopy(rowStatus(link));
         const terms = commissionTerms?.referralLinks.filter(term => term.referralLinkId === rowId(link));
         return <article className="partner-row" key={rowId(link) ?? index}>
-          <div><strong>{referralSourceTitle(link)}</strong><span>{typeof url === "string" ? url : uiText("Ссылка готовится")}</span>{terms?.map(term => <CommissionSummary term={term} key={term.programId} />)}</div>
+          <div><strong>{referralSourceTitle(link)}</strong><span>{typeof url === "string" ? url : uiText("Ссылка готовится")}</span>
+            {clicks !== null && <span>{uiText("Переходы по ссылкам")}: {textValue(clicks)}</span>}
+            {terms?.map(term => <CommissionSummary term={term} key={term.programId} />)}</div>
           <div className="partner-row-actions">
             <span className={`partner-status ${status.tone}`}>{status.label}</span>
             {typeof url === "string" && <button className="partner-secondary-button" onClick={() => void onCopy(url)} type="button"><Copy size={16} />{uiText("Скопировать")}</button>}

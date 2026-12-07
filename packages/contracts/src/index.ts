@@ -51,6 +51,7 @@ export type FaceAnalysis = {
 
 export type RoleFit = {
   name: string;
+  sourceUrl?: string;
   match: number;
   why: string;
   voiceEvidence: string;
@@ -83,6 +84,7 @@ export type ReportFree = {
 
 export type ReportFull = {
   career_path?: import("#career-report").CareerReport;
+  section_actions?: Partial<Record<ReportActionSection, ReportSectionAction>>;
   audio_analysis?: import("./audio.js").AudioSignalAnalysis;
   profession: string;
   summary: string;
@@ -100,6 +102,9 @@ export type ReportFull = {
   career_action: string;
   final_insight: string;
 };
+
+export type ReportActionSection = "ikigai" | "summary" | "voice" | "face" | "roles" | "risks" | "plan" | "review";
+export type ReportSectionAction = { risk: string; action: string; goal: string };
 
 export * from "#career-report";
 

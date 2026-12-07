@@ -43,6 +43,7 @@ export const worker = new Worker("analysis", async (job) => {
       answers,
       mediaAssets: analysis.mediaAssets,
       reportFormatVersion: analysis.reportFormatVersion,
+      enhanceClassic: true,
       onProgress: queueReportProgress
     });
     await reportProgressQueue;

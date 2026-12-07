@@ -4,15 +4,34 @@ const cors = { 'access-control-allow-origin': base, 'access-control-allow-creden
 const freeReport = { profession: 'Research lead', summary: 'You described research projects and explaining complex ideas to others.', key_insight: 'Try a short research brief and ask one colleague for feedback on clarity.', ikigai_scores: { love: 70, good_at: 75, world_needs: 65, paid_for: 60 }, paid_report_teaser: 'SENTINEL duplicate five roles', paid_report_preview: ['SENTINEL duplicate five roles', 'SENTINEL duplicate five roles', 'SENTINEL duplicate five roles', '30-day plan'] };
 const diagnosticValue = 'Your result: Clear presentation. What it means: Useful for explaining an idea. Recommendation: Test a short work presentation and ask for feedback.';
 const fullReport = { ...freeReport, voice_analysis: { pace: diagnosticValue }, face_analysis: { communication: diagnosticValue }, top_roles: Array.from({ length: 5 }, (_, i) => ({ name: `Research direction ${i + 1}`, match: 85 - i * 5, why: 'Explore this practical direction through a small work experiment.', strengths: 'Explaining complex information.', risks: 'Validate the context before committing.', voiceEvidence: diagnosticValue, faceEvidence: diagnosticValue })), ikigai_zones: Object.fromEntries(['passion', 'mission', 'profession', 'vocation', 'ikigai'].map(id => [id, { title: id, insight: 'Your story connects research with practical explanations.', recommendation: 'Test one short project.' }])), career_action: 'Week 1: prepare a brief. Week 2: gather feedback. Week 3: test a second task. Week 4: review the outcome.', final_insight: 'Compare your experience with feedback from the practical experiments.' };
-async function mockReports(page, { priceFails = false, acoustics, careerPath } = {}) {
+async function mockReports(page, { priceFails = false, acoustics, careerPath, fullOverrides = {} } = {}) {
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (path.endsWith('/payments/config')) return route.fulfill({ status: priceFails ? 503 : 200, headers: cors, json: priceFails ? { error: 'Unavailable' } : { priceLabel: '$7' } });
-    const body = path.endsWith('/report/free') ? { reportFree: freeReport } : path.endsWith('/report/full') ? { reportFull: { ...fullReport, ...(acoustics ? { audio_analysis: acoustics } : {}), ...(careerPath ? { career_path: careerPath } : {}) } } : path.endsWith('/habits/config') ? { trialDays: 14, priceLabel: '$8' } : { locale: 'ru', value: null, enabled: false };
+    const body = path.endsWith('/report/free') ? { reportFree: freeReport } : path.endsWith('/report/full') ? { reportFull: { ...fullReport, ...fullOverrides, ...(acoustics ? { audio_analysis: acoustics } : {}), ...(careerPath ? { career_path: careerPath } : {}) } } : path.endsWith('/habits/config') ? { trialDays: 14, priceLabel: '$8' } : { locale: 'ru', value: null, enabled: false };
     return route.fulfill({ json: body, headers: cors });
   });
 }
+
+test('public premium report presents eight practical actions and market roles without fit percentages', async ({ page }) => {
+  const ids = ['13-1111.00', '13-1161.00', '15-2051.01', '43-4051.00', '27-1024.00'];
+  const names = ['Management Analyst', 'Market Research Analyst', 'Business Intelligence Analyst', 'Customer Service Representative', 'Graphic Designer'];
+  await mockReports(page, { fullOverrides: {
+    top_roles: fullReport.top_roles.map((role, i) => ({ ...role, name: names[i], sourceUrl: 'https://www.onetonline.org/link/summary/' + ids[i] })),
+    section_actions: { summary: { risk: 'Testing too many options at once.', action: 'Test one role by Friday.', goal: 'Complete one test task.' } }
+  } });
+  for (const lang of ['ru', 'en']) {
+    await page.goto(base + '/report/classic-market/full?lang=' + lang);
+    await expect(page.locator('[data-testid^="report-action-"]')).toHaveCount(8);
+    await expect(page.getByTestId('report-action-summary')).toContainText('Complete one test task.');
+    await expect(page.locator('.role-card a[href^="https://www.onetonline.org/"]')).toHaveCount(5);
+    expect((await page.locator('.role-card').allTextContents()).some(text => text.includes('%'))).toBe(false);
+    await expect(page.getByTestId('activate-habits-link')).toHaveAttribute('href', '/habits?from=ikigai&analysisId=classic-market');
+    await page.setViewportSize({ width: 360, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
 
 test('career report V2 separates catalog roles and future hypotheses, and prints without navigation', async ({ page }, info) => {
   const ids = ['13-1111.00', '13-1161.00', '15-2051.01'];

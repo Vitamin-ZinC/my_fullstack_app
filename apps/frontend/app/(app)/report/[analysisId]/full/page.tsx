@@ -9,6 +9,7 @@ import type { HabitConfigResponse, IkigaiScores, ReportFull } from "@levelup/con
 import { IkigaiPremiumMap } from "@/components/IkigaiPremiumMap";
 import { AudioSignalPanel } from "@/components/AudioSignalPanel";
 import { CareerReportContent, CareerReportNavigation, CareerReportPrintMap } from "@/components/CareerReport";
+import { ClassicReportAction } from "@/components/ClassicReportAction";
 import careerStyles from "@/components/CareerReport.module.css";
 import { api, ApiRequestError, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
@@ -19,13 +20,14 @@ export default function FullReportPage() {
   const locale = useUiLocale();
   const siteText = useSiteText();
   const text = siteText.report.full;
-  const habitsText = siteText.habits;
   const { analysisId } = useParams<{ analysisId: string }>();
   const [report, setReport] = useState<ReportFull | null>(null);
   const careerPath = report?.career_path;
+  const marketRoles = report?.top_roles.every(role => Boolean(role.sourceUrl)) ?? false;
+  const en = locale === "en";
   const [habitConfig, setHabitConfig] = useState<HabitConfigResponse | null>(null);
   const [error, setError] = useState("");
-  const visibleToc = text.toc;
+  const visibleToc = marketRoles && !careerPath ? text.toc.map((label, index) => index === 4 ? (en ? "Established roles" : "Реальные профессии") : label) : text.toc;
   const visibleSections = text.sections;
 
   useEffect(() => {
@@ -100,10 +102,12 @@ export default function FullReportPage() {
             <h2>{visibleSections[0]}</h2>
             <p className="report-map-hint">{text.mapHint}</p>
             <IkigaiPremiumMap zoneOverrides={report.ikigai_zones} />
+            <ClassicReportAction section="ikigai" value={report.section_actions?.ikigai} locale={locale} />
           </section>
           <section id="section-1" className="report-section">
             <h2>{visibleSections[1]}</h2>
             <p className="report-lead">{report.summary}</p>
+            <ClassicReportAction section="summary" value={report.section_actions?.summary} locale={locale} />
           </section>
           <section id="section-2" className="report-section">
             <h2>{visibleSections[2]}</h2>
@@ -120,12 +124,13 @@ export default function FullReportPage() {
                 );
               })}
             </div>
+            <ClassicReportAction section="voice" value={report.section_actions?.voice} locale={locale} />
           </section>
           <section id="section-3" className="report-section">
             <h2>{visibleSections[3]}</h2>
             <p className="report-section-note">{text.faceIntro}</p>
             <div className="metric-grid">
-              {Object.entries(report.face_analysis).map(([key, value]) => {
+              {Object.entries(report.face_analysis).filter(([key]) => key !== "thinkingType" && key !== "analytical").map(([key, value]) => {
                 const label = getMetricLabel(text.faceLabels, key);
                 return (
                   <div className="metric-card" key={key}>
@@ -135,61 +140,66 @@ export default function FullReportPage() {
                 );
               })}
             </div>
+            <ClassicReportAction section="face" value={report.section_actions?.face} locale={locale} />
           </section>
           <section id="section-4" className="report-section">
-            <h2>{visibleSections[4]}</h2>
-            <p className="report-section-note">{text.rolesIntro}</p>
-            <p className="report-section-note">{text.scoreMeaning}</p>
+            <h2>{marketRoles ? (en ? "Five established roles to explore" : "Пять реальных профессий для проверки") : visibleSections[4]}</h2>
+            <p className="report-section-note">{marketRoles
+              ? (en ? "The catalog confirms the occupation, not demand or personal fit." : "Справочник подтверждает существование профессии, но не спрос на неё и не вашу пригодность.")
+              : text.rolesIntro}</p>
+            {!marketRoles && <p className="report-section-note">{text.scoreMeaning}</p>}
             <div className="roles-grid">
               {report.top_roles.slice(0, 5).map((role) => (
                 <div className="role-card" key={role.name}>
                   <div className="role-head">
                     <h3>{role.name}</h3>
-                    <span>{role.match}% {text.match}</span>
+                    {!role.sourceUrl && <span>{role.match}% {text.match}</span>}
                   </div>
                   <p>{role.why}</p>
-                  <div className="reason-item">{role.voiceEvidence}</div>
-                  <div className="reason-item">{role.faceEvidence}</div>
-                  <div className="reason-item">{role.strengths}</div>
+                  {role.voiceEvidence && <div className="reason-item">{role.voiceEvidence}</div>}
+                  {role.faceEvidence && <div className="reason-item">{role.faceEvidence}</div>}
+                  {role.strengths && <div className="reason-item">{role.strengths}</div>}
                   <div className="reason-item">{role.risks}</div>
+                  {role.sourceUrl && <a className="reason-item" href={role.sourceUrl} target="_blank" rel="noopener noreferrer">{en ? "O*NET occupation profile" : "Профиль профессии O*NET"}</a>}
                 </div>
               ))}
             </div>
+            <ClassicReportAction section="roles" value={report.section_actions?.roles} locale={locale} />
           </section>
           <section id="section-5" className="report-section">
             <h2>{visibleSections[5]}</h2>
             <p className="report-section-note">{text.risksIntro}</p>
-            <p className="report-lead">{report.top_roles.map((role) => role.risks).join(" ")}</p>
+            <ClassicReportAction section="risks" value={report.section_actions?.risks} locale={locale} />
           </section>
           <section id="section-6" className="report-section">
             <h2>{visibleSections[6]}</h2>
             <div className="highlight-box">{report.career_action}</div>
+            <ClassicReportAction section="plan" value={report.section_actions?.plan} locale={locale} />
           </section>
           <section id="section-7" className="report-section">
             <h2>{visibleSections[7]}</h2>
             <p className="report-lead">{report.final_insight}</p>
+            <ClassicReportAction section="review" value={report.section_actions?.review} locale={locale} />
           </section>
           </>}
           <section className="habit-bridge-card">
-            <div className="habit-bridge-kicker">
-              {habitConfig?.trialDays
-                ? uiText("{v0} дней trial · затем {v1} в месяц", { v0: habitConfig.trialDays, v1: habitConfig.priceLabel })
-                : uiText("{v0} в месяц", { v0: habitConfig?.priceLabel ?? "$8" })}
-            </div>
-            <div className="habit-bridge-title">{habitsText.currentHabit.title}</div>
-            <div className="habit-bridge-text">{habitsText.currentHabit.essence}</div>
-            <div className="habit-bridge-grid">
-              <div className="habit-bridge-item"><strong>{habitsText.currentHabit.focus}</strong>{habitsText.currentHabit.practice}</div>
-              <div className="habit-bridge-item"><strong>{habitsText.currentHabit.book}</strong>{habitsText.currentHabit.why}</div>
-              <div className="habit-bridge-item"><strong>{habitsText.dashboardTitle}</strong>{habitsText.dashboardCopy}</div>
-            </div>
+            {habitConfig && <div className="habit-bridge-kicker">
+              {habitConfig.trialDays ? (en
+                ? `Up to ${habitConfig.trialDays} days free, then ${habitConfig.priceLabel}/mo`
+                : `До ${habitConfig.trialDays} дней бесплатно, затем ${habitConfig.priceLabel}/мес.`)
+                : (en ? `${habitConfig.priceLabel}/mo` : `${habitConfig.priceLabel}/мес.`)}
+            </div>}
+            <h2 className="habit-bridge-title">{en ? "What comes after the report?" : "Что дальше после разбора?"}</h2>
+            <p className="habit-bridge-text">{en
+              ? "Pick one step from your report and track it in Navigator. Follow your progress, build a routine, and see what works for you."
+              : "Выберите один шаг из отчёта и перенесите его в Навигатор. Отмечайте действия и наблюдайте, что помогает двигаться к цели."}</p>
             <Link
               className="button"
               data-testid="activate-habits-link"
               href={`/habits?from=ikigai&analysisId=${analysisId}`}
               onClick={() => storeHabitProfile(report, habitConfig)}
             >
-              {habitConfig?.trialDays ? uiText("Активировать трекер привычек — {v0} дней trial", { v0: habitConfig.trialDays }) : uiText("Активировать трекер привычек")}
+              {en ? "Open Navigator" : "Открыть Навигатор"}
             </Link>
           </section>
           <div className="print-actions">

@@ -98,15 +98,21 @@ test("the generation pipeline only calls the career prompt for a pinned V2 analy
   const answers = { love: evidence, good_at: [], world_needs: [], paid_for: [] };
   const report = buildFallbackReport(answers, "en");
   const standardOutput = { ...report, ...buildFallbackFreeReport(report, "en") };
+  const verifiedIds = [...ids, "43-4051.00", "27-1024.00"];
+  const summary = { risk: "Trying multiple roles at once makes comparisons difficult.", action: "Test one role by Friday.", goal: "Complete one test task." };
   let careerCalls = 0;
+  let classicActionCalls = 0;
   globalThis.fetch = async (url, options) => {
     const request = new Request(url, options);
     assert.equal(new URL(request.url).hostname, "gateway.example.invalid");
-    const body = await request.json() as { messages: unknown[]; model: string };
+    const body = await request.json() as { messages: Array<{ content: unknown }>; model: string };
     const career = JSON.stringify(body.messages).includes("orken_career_report_v2");
+    const enhanced = JSON.stringify(body.messages).includes("section_actions");
     if (career) careerCalls += 1;
+    if (enhanced && !String(body.messages[0]?.content).includes("You repair report-generation JSON")) classicActionCalls += 1;
+    const output = enhanced ? { ...standardOutput, top_roles: verifiedIds.map(name => ({ ...report.top_roles[0], name })), section_actions: { summary } } : standardOutput;
     return Response.json({ id: "synthetic", object: "chat.completion", created: 1, model: body.model,
-      choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(career ? draft() : standardOutput) }, finish_reason: "stop" }] });
+      choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(career ? draft() : output) }, finish_reason: "stop" }] });
   };
   const context = { analysisId: "format-test", locale: "en", answers, mediaAssets: [] };
   const v1 = await generateOpenAiReport({ ...context, reportFormatVersion: 1 });
@@ -117,5 +123,12 @@ test("the generation pipeline only calls the career prompt for a pinned V2 analy
   assert.ok(v2);
   assert.equal(v2.report.career_path?.formatVersion, 2);
   assert.equal(v2.promptVersions.full, v1.promptVersions.full);
+  assert.equal(careerCalls, 1);
+  const publicReport = await generateOpenAiReport({ ...context, reportFormatVersion: 1, enhanceClassic: true });
+  assert.ok(publicReport);
+  assert.deepEqual(publicReport.report.section_actions?.summary, summary);
+  assert.ok(publicReport.report.top_roles.every(role => role.sourceUrl));
+  assert.equal(publicReport.report.career_path, undefined);
+  assert.equal(classicActionCalls, 2);
   assert.equal(careerCalls, 1);
 });

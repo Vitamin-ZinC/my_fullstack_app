@@ -16,8 +16,27 @@ const occupations = [
   ["15-1211.00", "Computer Systems Analyst", "Системный аналитик", "IT Systems Analyst"],
   ["13-1199.06", "Online Merchant", "Специалист по электронной коммерции", "E-commerce Specialist"],
   ["27-3023.00", "Reporter", "Корреспондент", "Journalist"],
-  ["13-1199.05", "Sustainability Specialist", "Специалист по устойчивому развитию", "Sustainability Coordinator"]
+  ["13-1199.05", "Sustainability Specialist", "Специалист по устойчивому развитию", "Sustainability Coordinator"],
+  ["13-1082.00", "Project Management Specialist", "Специалист по управлению проектами", "Project Coordinator"],
+  ["13-1023.00", "Purchasing Agent", "Специалист по закупкам", "Procurement Specialist"],
+  ["27-1024.00", "Graphic Designer", "Графический дизайнер", "Brand Designer"],
+  ["43-4051.00", "Customer Service Representative", "Специалист поддержки клиентов", "Customer Service Agent"],
+  ["43-6014.00", "Administrative Assistant", "Административный ассистент", "Administrative Secretary"],
+  ["43-3031.00", "Bookkeeping Clerk", "Помощник бухгалтера", "Accounting Clerk"],
+  ["43-4161.00", "Human Resources Assistant", "Ассистент отдела персонала", "HR Assistant"]
 ] as const;
+
+export function marketOccupationChoices() {
+  return occupations.map(([id, en, ru]) => ({ id, en, ru }));
+}
+
+export function resolveMarketOccupation(reference: string, locale: UiLocale) {
+  const key = fold(reference);
+  const found = occupations.find(parts => parts.some(part => fold(part) === key));
+  if (!found) return null;
+  const [id, en, ru] = found;
+  return { name: locale === "en" ? en : ru, sourceUrl: `https://www.onetonline.org/link/summary/${id}` };
+}
 
 const roleId = z.string().regex(/^\d{2}-\d{4}\.\d{2}$/);
 const prose = (limit = 420) => z.string().trim().min(3).max(limit).refine(
@@ -99,7 +118,7 @@ export function buildCareerMessages(locale: UiLocale, evidence: string[]) {
       "Use three cumulative measurable action metrics, such as completed exercises, feedback conversations or work samples. Day 7, 14 and 30 fields are targets, not already achieved or predicted changes. No percentages.",
       "Provide four distinct weeks with 2 to 3 timed actions each, a deliverable and a completion check. Include one reusable 15-minute minimum action, and a nextReview describing what evidence to compare after 30 days."
     ].join("\n"),
-    userContent: JSON.stringify({ evidence, occupationCatalog: occupations.map(([id, en, ru]) => ({ id, en, ru })) })
+    userContent: JSON.stringify({ evidence, occupationCatalog: marketOccupationChoices() })
   };
 }
 

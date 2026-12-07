@@ -19,28 +19,21 @@ function stub(t: TestContext, model: any, method: string, implementation: (...ar
   t.after(() => { model[method] = original; });
 }
 
-test("tracks an eligible ORKEN arrival once without consent or browser identity and rejects other projects", async t => {
-  let redirects = 0;
+test("sends a signed click to the same private Core, with a stable key and without visitor identity", async t => {
+  const recorded = new Set<string>();
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(String(input));
-    if (url.pathname === "/api/embedded-sessions") return Response.json({ token: "server-fixture" });
-    if (url.pathname === "/api/embedded/bootstrap") return Response.json({
-      project: { id: "orken" },
-      programs: [
-        { id: "prog-orken-life", project_id: "orken", status: "published" },
-        { id: "foreign-program", project_id: "foreign", status: "published" }
-      ],
-      referralLinks: [
-        { code: "ORKEN-LINK", program_id: "prog-orken-life", project_id: "orken", status: "active" },
-        { code: "-ORKEN", program_id: "prog-orken-life", project_id: "orken", status: "active" },
-        { code: "FOREIGN-LINK", program_id: "foreign-program", project_id: "foreign", status: "active" }
-      ]
-    });
-    assert.ok(["https://affilate.enchantstartup.com/go/ORKEN-LINK", "https://affilate.enchantstartup.com/go/-ORKEN"].includes(url.toString()));
-    assert.equal(init?.redirect, "manual");
-    assert.equal(init?.headers, undefined);
-    redirects += 1;
-    return new Response(null, { status: 302, headers: { location: "https://orken.life/?ref=" + url.pathname.split("/").at(-1) } });
+    assert.equal(String(input), "https://partner-core.example/api/projects/orken-life/referral-clicks");
+    const body = JSON.parse(String(init?.body));
+    const headers = new Headers(init?.headers);
+    assert.equal(init?.method, "POST");
+    assert.ok(headers.get("x-partner-core-signature"));
+    assert.match(headers.get("idempotency-key")!, /^orken:click:[0-9a-f-]+$/);
+    assert.equal(headers.has("cookie"), false);
+    assert.deepEqual(Object.keys(body), ["referralCode"]);
+    if (body.referralCode === "FOREIGN-LINK") return Response.json({ error: { code: "referral_link_not_found" } }, { status: 404 });
+    if (body.referralCode === "GATEWAY-ERROR") return Response.json({ error: { code: "not_found" } }, { status: 404 });
+    recorded.add(headers.get("idempotency-key")!);
+    return Response.json({ referralCode: body.referralCode, projectId: "orken" });
   });
   const app = Fastify();
   t.after(() => app.close());
@@ -54,15 +47,16 @@ test("tracks an eligible ORKEN arrival once without consent or browser identity 
   assert.equal((await send("../x")).statusCode, 400);
   assert.equal((await send("..")).statusCode, 400);
   assert.equal((await send("ORKEN-LINK", undefined, "preview bot")).statusCode, 204);
-  assert.equal((await send("FOREIGN-LINK")).statusCode, 204);
-  assert.equal(redirects, 0);
+  assert.equal((await send("FOREIGN-LINK")).statusCode, 404);
+  assert.equal((await send("GATEWAY-ERROR")).statusCode, 503);
+  assert.equal(recorded.size, 0);
   const responses = await Promise.all([send("ORKEN-LINK"), send("ORKEN-LINK")]);
   assert.ok(responses.every(response => response.statusCode === 204 && !response.headers["set-cookie"]));
-  assert.equal(redirects, 1);
+  assert.deepEqual([...recorded], [`orken:click:${clickId}`]);
   const dashArrival = randomUUID();
   assert.equal((await send("-orken", undefined, undefined, dashArrival)).statusCode, 204);
   assert.equal((await send("-ORKEN", undefined, undefined, dashArrival)).statusCode, 204);
-  assert.equal(redirects, 2);
+  assert.deepEqual([...recorded], [`orken:click:${clickId}`, `orken:click:${dashArrival}`]);
 });
 
 test("new customer signup uses the Core program without a local plan and an outage retries once", async t => {

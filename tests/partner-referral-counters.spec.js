@@ -1,7 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const base = process.env.E2E_APP_BASE || "http://localhost:3000";
 
-test("referral codes with a leading hyphen are sent and Partner Core counters are visible", async ({ page }) => {
+test("leading-hyphen referral clicks retry with the same key and display Core counters", async ({ page }) => {
   const headers = {
     "access-control-allow-origin": base,
     "access-control-allow-credentials": "true",
@@ -17,7 +17,7 @@ test("referral codes with a leading hyphen are sent and Partner Core counters ar
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (path === "/api/partners/referral-click") {
       sent.push(request.postDataJSON());
-      return route.fulfill({ status: 204, headers });
+      return route.fulfill({ status: sent.length === 1 ? 503 : 204, headers });
     }
     const payload = {
       "/api/partners/portal/me": { partner },
@@ -28,8 +28,9 @@ test("referral codes with a leading hyphen are sent and Partner Core counters ar
     return route.fulfill({ headers, json: payload });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(base + "/?ref=-orken&lang=ru");
-  await expect.poll(() => sent.map(event => event.code)).toEqual(["-ORKEN"]);
+  await page.goto(base + "/?ref=-orken&lang=ru&utm_source=affiliate&utm_medium=referral");
+  await expect.poll(() => sent.map(event => event.code)).toEqual(["-ORKEN", "-ORKEN"]);
+  expect(sent[1].clickId).toBe(sent[0].clickId);
   expect(new URL(page.url()).searchParams.has("ref")).toBe(false);
   await page.goto(base + "/partners?lang=ru");
   await page.getByRole("button", { name: "Результаты", exact: true }).click();

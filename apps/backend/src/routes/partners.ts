@@ -5,7 +5,6 @@ import { requireAdmin, requireSession, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
 import { partnerCommissionRoutes } from "./partnerCommissions.js";
 import { partnerCommissionTerms } from "../services/partnerCommissionTerms.js";
-import { recordPartnerReferralClick } from "../services/partnerReferralClicks.js";
 import {
   PartnerCoreServiceError,
   createPartnerCorePortalOffer,
@@ -23,6 +22,7 @@ import {
   loginPartnerCorePortal,
   logoutPartnerCorePortal,
   normalizeReferralCode,
+  recordPartnerReferralClick,
   redeemPartnerOffer,
   registerPartnerCorePortal,
   submitPartnerCorePortalOfferReview,
@@ -171,10 +171,18 @@ export async function partnerRoutes(app: FastifyInstance) {
     const code = normalizeReferralCode(input.data.code);
     if (!code) return reply.code(400).send();
     if (/(?:bot|crawler|spider|preview)/i.test(request.headers["user-agent"] ?? "")) return reply.code(204).send();
-    await recordPartnerReferralClick(code, input.data.clickId).catch(() => {
-      request.log.warn("Partner click could not be recorded");
-    });
-    return reply.code(204).send();
+    try {
+      await recordPartnerReferralClick(code, input.data.clickId);
+      return reply.code(204).send();
+    } catch (error) {
+      if (error instanceof PartnerCoreServiceError && error.status === 404
+        && (error.payload as { error?: { code?: string } } | null)?.error?.code === "referral_link_not_found") {
+        return reply.code(404).send();
+      }
+      if (error instanceof PartnerCoreServiceError && error.status === 409) return reply.code(409).send();
+      request.log.warn({ coreStatus: error instanceof PartnerCoreServiceError ? error.status : null }, "Partner click could not be recorded");
+      return reply.code(503).send();
+    }
   });
   await app.register(partnerCommissionRoutes);
   app.post("/api/partners/portal/register", async (request, reply) => {

@@ -201,6 +201,11 @@ export class PartnerCoreServiceClient {
     return this.request("POST", "/api/events/conversions", body, { "Idempotency-Key": idempotencyKey }, AbortSignal.timeout(8000));
   }
 
+  recordReferralClick(referralCode: string, clickId: string) {
+    return this.request("POST", "/api/projects/orken-life/referral-clicks", { referralCode },
+      { "Idempotency-Key": `orken:click:${clickId.toLowerCase()}` }, AbortSignal.timeout(6000));
+  }
+
   reverseConversion(input: PartnerCoreConversionReversalRequest) {
     const { idempotencyKey, ...body } = input;
     return this.request("POST", "/api/events/conversion-reversals", body, { "Idempotency-Key": idempotencyKey });
@@ -514,6 +519,12 @@ function partnerCoreClient(requiredScopes?: string[]) {
 
 export function isPartnerCoreConfigured() {
   return Boolean(partnerCoreClient());
+}
+
+export async function recordPartnerReferralClick(code: string, clickId: string) {
+  const client = partnerCoreClient(["events:write"]);
+  if (!client) throw new PartnerCoreServiceError(503, { error: { code: "referral_click_unavailable" } });
+  return client.recordReferralClick(code, clickId);
 }
 
 export async function getPartnerCoreAdminSnapshot(actor = "orken-admin", signal?: AbortSignal): Promise<PartnerCoreAdminSnapshot> {

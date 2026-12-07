@@ -1,0 +1,149 @@
+diff --git a/server/partnerCore.ts b/server/partnerCore.ts
+index f0142ef..33d41f1 100644
+--- a/server/partnerCore.ts
++++ b/server/partnerCore.ts
+@@ -717,7 +717,7 @@ export type PartnerCoreStore = {
+   reconcileWalletOperation: (input: ReconcileWalletOperationInput) => Awaitable<unknown>;
+   createReferralLink: (input: { channel: string; programId: string; actor?: string; projectId?: string; idempotencyKey?: string }) => Awaitable<unknown>;
+   createEmbeddedReferralLink: (input: { token: string; origin: string; channel: string; programId: string; idempotencyKey: string }) => Awaitable<unknown>;
+-  recordReferralClick: (input: { code: string }) => Awaitable<unknown>;
++  recordReferralClick: (input: { code: string; projectId?: string; idempotencyKey?: string }) => Awaitable<unknown>;
+ };
+ 
+ export type SqlitePartnerCoreConfig = {
+@@ -5185,7 +5185,9 @@ export class SqlitePartnerCoreStore {
+         `SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN amount_cents > 0 THEN 1 ELSE 0 END) AS paid,
+-           SUM(CASE WHEN amount_cents = 0 THEN 1 ELSE 0 END) AS signups,
++           SUM(CASE WHEN ${session.projectId === orkenCoreProjectId
++             ? "COALESCE(json_extract(raw_payload_json, '$.eventType'), json_extract(raw_payload_json, '$.event_type')) = 'signup'"
++             : "amount_cents = 0"} THEN 1 ELSE 0 END) AS signups,
+            COALESCE(SUM(amount_cents), 0) AS amount_cents
+          FROM conversion_events
+          WHERE partner_account_id = ?${portfolio ? "" : " AND program_id IN (SELECT id FROM programs WHERE project_id = ?)"}`,
+@@ -5447,10 +5449,18 @@ export class SqlitePartnerCoreStore {
+     });
+   }
+ 
+-  recordReferralClick(input: { code: string }) {
++  recordReferralClick(input: { code: string; projectId?: string; idempotencyKey?: string }) {
+     const code = input.code.trim().toUpperCase();
+     if (!code) throw httpError(400, "Referral code is required", "invalid_request");
+     return this.transaction(() => {
++      const endpoint = input.projectId ? `referral_click:${input.projectId}` : null;
++      if (endpoint && input.idempotencyKey) {
++        const cached = this.getIdempotent(endpoint, input.idempotencyKey);
++        if (cached) {
++          if (cached.referralCode.toUpperCase() !== code) throw httpError(409, "Click key belongs to a different referral", "idempotency_conflict");
++          return cached;
++        }
++      }
+       const row = this.db
+         .prepare(
+           `SELECT r.id, r.code, r.program_id, r.project_id, r.status,
+@@ -5459,16 +5469,19 @@ export class SqlitePartnerCoreStore {
+            JOIN programs p ON p.id = r.program_id
+            JOIN services s ON s.id = p.service_id
+            WHERE UPPER(r.code) = ?
++             AND (? IS NULL OR (r.project_id = ? AND p.project_id = ?))
+            LIMIT 1`,
+         )
+-        .get(code) as any;
++        .get(code, input.projectId ?? null, input.projectId ?? null, input.projectId ?? null) as any;
+       if (!row || row.status !== "active" || row.program_status !== "published" || row.service_status !== "published") {
+         throw httpError(404, "Active referral link not found", "referral_link_not_found");
+       }
+-      const destinationUrl = normalizeReferralDestination(row.service_url);
++      const destinationUrl = input.projectId ? null : normalizeReferralDestination(row.service_url);
+       this.db.prepare("UPDATE referral_links SET clicks = clicks + 1 WHERE id = ?").run(row.id);
+       this.db.prepare("UPDATE programs SET clicks = clicks + 1 WHERE id = ?").run(row.program_id);
+-      return { referralCode: row.code, destinationUrl, programId: row.program_id, projectId: row.project_id ?? null };
++      const result = { referralCode: row.code, destinationUrl, programId: row.program_id, projectId: row.project_id ?? null };
++      if (endpoint && input.idempotencyKey) this.storeIdempotent(endpoint, input.idempotencyKey, result);
++      return result;
+     });
+   }
+ 
+@@ -6706,6 +6719,22 @@ export function createPartnerCoreServer(store: PartnerCoreStore, options: Partne
+         return sendJson(res, 201, { referralLink: await store.createReferralLink({ ...body, idempotencyKey }) });
+       }
+ 
++      const projectReferralClick = url.pathname.match(/^\/api\/projects\/([^/]+)\/referral-clicks$/);
++      if (req.method === "POST" && projectReferralClick) {
++        const principal = await requireService("events:write");
++        const projectId = normalizePartnerProjectId(decodeURIComponent(projectReferralClick[1]));
++        assertServiceProjectScope(principal, projectId);
++        if (projectId !== orkenCoreProjectId) throw httpError(403, "Referral click route is not enabled for this project", "service_project_scope_missing");
++        const idempotencyKey = requireIdempotencyKey(req);
++        if (!/^orken:click:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
++          throw httpError(400, "Invalid referral click key", "invalid_request");
++        }
++        const body = await readBodyJson();
++        const code = typeof body.referralCode === "string" ? body.referralCode.trim().toUpperCase() : "";
++        if (!/^[A-Z0-9._-]{1,120}$/.test(code) || !/[A-Z0-9]/.test(code)) throw httpError(400, "Invalid referral code", "invalid_request");
++        return sendJson(res, 200, await store.recordReferralClick({ code, projectId, idempotencyKey: idempotencyKey.toLowerCase() }));
++      }
++
+       const referralClickMatch = url.pathname.match(/^\/api\/referral-links\/([^/]+)\/click$/);
+       if (req.method === "POST" && referralClickMatch) {
+         await requireService("referrals:write");
+diff --git a/server/postgresPartnerCore.ts b/server/postgresPartnerCore.ts
+index a61b65e..7fb1046 100644
+--- a/server/postgresPartnerCore.ts
++++ b/server/postgresPartnerCore.ts
+@@ -1208,7 +1208,9 @@ export class PostgresPartnerCoreStore implements PartnerCoreStore, ServiceRateLi
+       `SELECT
+          COUNT(*)::int AS total,
+          SUM(CASE WHEN amount_cents > 0 THEN 1 ELSE 0 END)::int AS paid,
+-         SUM(CASE WHEN amount_cents = 0 THEN 1 ELSE 0 END)::int AS signups,
++         SUM(CASE WHEN ${session.projectId === "orken"
++           ? "COALESCE(raw_payload->>'eventType', raw_payload->>'event_type') = 'signup'"
++           : "amount_cents = 0"} THEN 1 ELSE 0 END)::int AS signups,
+          COALESCE(SUM(amount_cents), 0)::bigint AS amount_cents
+        FROM conversion_events
+        WHERE partner_account_id = $1${portfolio ? "" : " AND program_id IN (SELECT id FROM programs WHERE project_id = $2)"}`,
+@@ -2928,10 +2930,19 @@ export class PostgresPartnerCoreStore implements PartnerCoreStore, ServiceRateLi
+     });
+   }
+ 
+-  async recordReferralClick(input: { code: string }) {
++  async recordReferralClick(input: { code: string; projectId?: string; idempotencyKey?: string }) {
+     const code = input.code.trim().toUpperCase();
+     if (!code) throw httpError(400, "Referral code is required", "invalid_request");
+     return this.transaction(async (client) => {
++      const endpoint = input.projectId ? `referral_click:${input.projectId}` : null;
++      if (endpoint && input.idempotencyKey) {
++        await lockIdempotency(client, endpoint, input.idempotencyKey);
++        const cached = await getIdempotent(client, endpoint, input.idempotencyKey);
++        if (cached) {
++          if (cached.referralCode.toUpperCase() !== code) throw httpError(409, "Click key belongs to a different referral", "idempotency_conflict");
++          return cached;
++        }
++      }
+       const row = await one(
+         client,
+         `SELECT r.id, r.code, r.program_id, r.project_id, r.status,
+@@ -2940,16 +2951,19 @@ export class PostgresPartnerCoreStore implements PartnerCoreStore, ServiceRateLi
+          JOIN programs p ON p.id = r.program_id
+          JOIN services s ON s.id = p.service_id
+          WHERE UPPER(r.code) = UPPER($1)
++           AND ($2::text IS NULL OR (r.project_id = $2 AND p.project_id = $2))
+          LIMIT 1
+          FOR UPDATE OF r, p`,
+-        [code],
++        [code, input.projectId ?? null],
+       );
+       if (!row || row.status !== "active" || row.program_status !== "published" || row.service_status !== "published") {
+         throw httpError(404, "Active referral link not found", "referral_link_not_found");
+       }
+-      const destinationUrl = normalizeReferralDestination(row.service_url);
++      const destinationUrl = input.projectId ? null : normalizeReferralDestination(row.service_url);
+       await client.query("UPDATE referral_links SET clicks = clicks + 1 WHERE id = $1", [row.id]);
+       await client.query("UPDATE programs SET clicks = clicks + 1, updated_at = $2 WHERE id = $1", [row.program_id, this.now()]);
+-      return { referralCode: row.code, destinationUrl, programId: row.program_id, projectId: row.project_id ?? null };
++      const result = { referralCode: row.code, destinationUrl, programId: row.program_id, projectId: row.project_id ?? null };
++      if (endpoint && input.idempotencyKey) await storeIdempotent(client, endpoint, input.idempotencyKey, result, this.now());
++      return result;
+     });
+   }

@@ -87,6 +87,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001
 const SESSION_ID_KEY = "levelup_session_id";
 const GUEST_TOKEN_KEY = "levelup_guest_token";
 const REFERRAL_CODE_KEY = "orken_referral_code";
+const REPORT_REFERRAL_KEY = "orken_report_entry_referral";
 
 export type TextLocale = "ru" | "en";
 export type AnalysisClientMetrics = {
@@ -179,6 +180,7 @@ function hasWindow() {
 }
 
 let capturedReferralCode: string | undefined;
+let reportEntryCode: string | undefined;
 let uncleanedReferralUrl: string | undefined;
 
 function createReferralClickId() {
@@ -219,6 +221,8 @@ export function captureReferralFromUrl() {
   if (uncleanedReferralUrl === url.href) return normalized;
   capturedReferralCode = normalized;
   try { window.localStorage.setItem(REFERRAL_CODE_KEY, normalized); } catch { /* Click tracking does not require persistent storage. */ }
+  reportEntryCode = normalized;
+  try { window.sessionStorage.setItem(REPORT_REFERRAL_KEY, normalized); } catch { /* Keep the current-page value. */ }
   const arrivalUrl = url.href;
   url.searchParams.delete("ref");
   url.searchParams.delete("referralCode");
@@ -643,9 +647,15 @@ export const api = {
     return result;
   },
   createAnalysis: async (audioMimeType = "audio/webm") => {
+    captureReferralFromUrl();
     let previewSession: string | null = null;
+    let reportPreview: "alma-job" | undefined;
+    let pilotReferralCode = reportEntryCode;
     try {
-      if (sessionStorage.getItem(CAREER_PREVIEW_KEY) === "1") previewSession = sessionStorage.getItem("levelup_admin_session");
+      const preview = sessionStorage.getItem(CAREER_PREVIEW_KEY);
+      if (preview === "1" || preview === "alma-job") previewSession = sessionStorage.getItem("levelup_admin_session");
+      if (preview === "alma-job" && previewSession) reportPreview = preview;
+      pilotReferralCode ??= sessionStorage.getItem(REPORT_REFERRAL_KEY) ?? undefined;
     } catch { /* Browser storage is not required for normal diagnostics. */ }
     const result = await withFreshGuestSessionRetry(() => request<{
       analysisId: string;
@@ -654,9 +664,13 @@ export const api = {
     }>("/api/analyses", {
       method: "POST",
       ...(previewSession ? { headers: { "x-admin-session": previewSession } } : {}),
-      body: JSON.stringify({ locale: getStoredLocale(), audioConsent: true, audioMimeType })
+      body: JSON.stringify({ locale: getStoredLocale(), audioConsent: true, audioMimeType, pilotReferralCode, reportPreview })
     }));
-    try { sessionStorage.removeItem(CAREER_PREVIEW_KEY); } catch { /* Nothing to clear. */ }
+    reportEntryCode = undefined;
+    try {
+      sessionStorage.removeItem(CAREER_PREVIEW_KEY);
+      sessionStorage.removeItem(REPORT_REFERRAL_KEY);
+    } catch { /* Nothing to clear. */ }
     return result;
   },
   confirmAnalysis: (analysisId: string, ikigaiAnswers: IkigaiAnswers, clientMetrics?: AnalysisClientMetrics) => request<{ status: string; jobId: string }>(`/api/analyses/${analysisId}/confirm`, {

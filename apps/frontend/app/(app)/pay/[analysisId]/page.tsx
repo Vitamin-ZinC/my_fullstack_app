@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 import { api, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
 import { bundleBenefits, bundleOfferQuery } from "@/lib/bundleOffer";
-import type { PaymentConfigResponse, StarterBundleAccess } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, type PaymentConfigResponse, type StarterBundleAccess } from "@levelup/contracts";
+import { almaJobBenefits } from "@/components/AlmaJobReport";
 
 export default function PayPage() {
   const locale = useUiLocale();
@@ -28,6 +29,7 @@ export default function PayPage() {
   const [bundleAccess, setBundleAccess] = useState<StarterBundleAccess | null>(null);
   const [currency, setCurrency] = useState<"eur" | "rub">("eur");
   const [pendingOrder, setPendingOrder] = useState<Awaited<ReturnType<typeof api.getPaymentOrder>>["order"]>(null);
+  const [pilotReport, setPilotReport] = useState(false);
   const bundle = config?.starterBundle;
   const priceLabel = config?.priceLabel;
   const payPath = `/pay/${analysisId}`;
@@ -50,6 +52,15 @@ export default function PayPage() {
       cancelled = true;
     };
   }, [priceAttempt, analysisId]);
+
+  useEffect(() => {
+    let active = true;
+    setPilotReport(false);
+    api.getStatus(analysisId).then(status => {
+      if (active) setPilotReport(status.reportFormatVersion === ALMA_JOB_REPORT_VERSION);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [analysisId]);
 
   async function createCheckout(product: "REPORT" | "STARTER" = "REPORT", checkoutCurrency: "eur" | "rub" = currency) {
     setBusy(true);
@@ -103,7 +114,7 @@ export default function PayPage() {
             </div>
             <div className="compare-col premium">
               <h3 className="cyan">Premium</h3>
-              {siteText.report.free.premiumBenefits.map((item) => <div key={item}>{item}</div>)}
+              {(pilotReport ? almaJobBenefits(locale) : siteText.report.free.premiumBenefits).map((item) => <div key={item}>{item}</div>)}
             </div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { REPORT_FORMAT_MODES, REPORT_FORMAT_SETTING, validateSiteContent } from "@levelup/contracts";
+import { ALMA_JOB_PILOT_SETTING, normalizePilotReferralCode, REPORT_FORMAT_MODES, REPORT_FORMAT_SETTING, validateSiteContent } from "@levelup/contracts";
 import { env } from "../env.js";
 import { createAdminSessionToken, requireAdmin, verifyAdminPassword, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
@@ -428,6 +428,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const body = settingSchema.parse(request.body);
     if (params.key === REPORT_FORMAT_SETTING && !z.enum(REPORT_FORMAT_MODES).safeParse(body.value).success) {
       return reply.code(400).send({ error: "Invalid report format mode" });
+    }
+    if (params.key === ALMA_JOB_PILOT_SETTING && body.value !== "" && !normalizePilotReferralCode(body.value)) {
+      return reply.code(400).send({ error: "Invalid referral code for the report pilot" });
     }
     if (params.key === STARTER_BUNDLE_KEY && !starterBundleSchema.safeParse(body.value).success) {
       return reply.code(400).send({ error: "Invalid starter bundle configuration" });

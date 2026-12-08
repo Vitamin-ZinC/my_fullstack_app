@@ -1,0 +1,49 @@
+# Alma Job premium pilot (V3)
+
+V3 is pinned on creation through the existing `Analysis.reportFormatVersion`. It
+has its own generator, payload and web/print view. No migration or backfill is
+needed. Report access still uses the normal ownership and payment checks.
+
+## Enable or preview
+
+1. Deploy the contracts, backend, worker and frontend together. Leave
+   `ALMA_JOB_PUBLIC_PILOT_ENABLED=false` (the default) for admin-only preview.
+2. In **Admin > AI > Report format > V3: Alma Job pilot**, use **Try V3
+   diagnostic** from the same tab. Complete the diagnosis and unlock it using
+   the existing test promo flow. The preview requires a verified admin session.
+3. Use a dedicated Alma Job referral link from Partner Core. Put its `ref`
+   code, not the URL, into the pilot setting. After accepting the two preview reports, set
+   `ALMA_JOB_PUBLIC_PILOT_ENABLED=true` on the backend, recreate it and verify
+   the public cohort in a clean browser. Then share the link with the partner.
+   The referral in this tab is consumed when a new analysis
+   is created; the normal stored attribution for signups and payments is not
+   changed. V3 is not a new Partner Core product or commission rule.
+4. Empty the field and save to turn off V3 for new visitors. Pinned analyses,
+   V3 reports already issued, and the global V1/V2 setting are unaffected.
+
+## Acceptance
+
+- Open a matching referral and a normal link in separate browser contexts.
+  Complete new diagnostics and verify they show V3 and the existing format
+  respectively, with no change to earlier purchased reports.
+- Test clear career history, a specific hobby, and minimal relevant evidence.
+  V3 revision 2 requires five distinct catalog entries. The first two include a
+  typical task, something to verify and an observable success criterion; the
+  other three stay brief. Four structured weeks lead to one deliverable for the
+  first role, backed by an Ikigai map and two or three risks. Personal quotes
+  must be present in input; a role without a direct quote is exploratory.
+  Titles come from the server catalog. No public catalog URLs or fit scores.
+- V3 opens with recording and portrait presentation, before the career
+  sections. A portrait request can only return framing, lighting and visibility
+  observations; an inconclusive request is omitted without blocking the
+  report. The career generator never receives the image or photo observations.
+  Saved revision 1 reports remain readable without regeneration.
+- Test RU and EN. The premium generator uses the story and any explicit
+  answers; it does not infer suitability from appearance or voice acoustics.
+  The diagram is retained. The optional recording section uses only usable
+  server measurements; unavailable metrics are omitted. Generated prose
+  follows the analysis locale; original quotes are not rewritten.
+- Save a PDF using the report button. Check that the summary, all five
+  roles, all four weeks and the final decision are present; that the
+  desktop table prints on A4 even after viewing the mobile layout; and
+  that there is no app navigation, blank cover, or trailing blank page.

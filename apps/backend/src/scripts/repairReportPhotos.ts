@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Prisma } from "@prisma/client";
-import type { IkigaiAnswers } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, type IkigaiAnswers } from "@levelup/contracts";
 import { prisma } from "../lib/prisma.js";
 import { generateOpenAiReport, type GeneratedReport } from "../services/aiReport.js";
 import { assertPhotoEvidence, hasMissingPhotoClaim, inlineReportPhoto } from "../services/reportPhoto.js";
@@ -42,6 +42,7 @@ async function main() {
     if (!batch.length) break;
     for (const analysis of batch) {
       stats.scanned += 1;
+      if (analysis.reportFormatVersion === ALMA_JOB_REPORT_VERSION) continue;
       const currentFallback = analysis.reports.some(report => report.tier === "FULL" && report.language === analysis.locale && report.model === "fallback");
       if (fallbackId ? !currentFallback : !hasMissingPhotoClaim(analysis.reportFull)) continue;
       stats.matching += 1;

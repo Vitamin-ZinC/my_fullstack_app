@@ -5,9 +5,10 @@ import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { HabitConfigResponse, IkigaiScores, ReportFull } from "@levelup/contracts";
+import type { HabitConfigResponse, IkigaiScores, PremiumReport, ReportFull } from "@levelup/contracts";
 import { IkigaiPremiumMap } from "@/components/IkigaiPremiumMap";
 import { AudioSignalPanel } from "@/components/AudioSignalPanel";
+import { AlmaJobReport } from "@/components/AlmaJobReport";
 import { CareerReportContent, CareerReportNavigation, CareerReportPrintMap } from "@/components/CareerReport";
 import { ClassicReportAction } from "@/components/ClassicReportAction";
 import careerStyles from "@/components/CareerReport.module.css";
@@ -21,7 +22,9 @@ export default function FullReportPage() {
   const siteText = useSiteText();
   const text = siteText.report.full;
   const { analysisId } = useParams<{ analysisId: string }>();
-  const [report, setReport] = useState<ReportFull | null>(null);
+  const [premium, setPremium] = useState<PremiumReport | null>(null);
+  const pilot = premium && "formatVersion" in premium ? premium : null;
+  const report = premium && "top_roles" in premium ? premium : null;
   const careerPath = report?.career_path;
   const marketRoles = report?.top_roles.every(role => Boolean(role.sourceUrl)) ?? false;
   const en = locale === "en";
@@ -38,7 +41,7 @@ export default function FullReportPage() {
     const deadline = Date.now() + 45_000;
     const loadReport = () => {
       api.getFullReport(analysisId)
-        .then((result) => { if (!cancelled) setReport(result.reportFull); })
+        .then((result) => { if (!cancelled) setPremium(result.reportFull); })
         .catch((reason) => {
           if (cancelled) return;
           if (returningFromGate && reason instanceof ApiRequestError && reason.status === 402 && Date.now() < deadline) {
@@ -70,6 +73,8 @@ export default function FullReportPage() {
       </article>
     );
   }
+
+  if (pilot) return <AlmaJobReport report={pilot} locale={locale} navigatorHref={`/habits?from=ikigai&analysisId=${analysisId}`} />;
 
   return (
     <article className={`report-page stack${careerPath ? " " + careerStyles.printRoot : ""}`} data-testid="full-report-page">

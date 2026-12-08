@@ -45,6 +45,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orken}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orken_life}
       REDIS_URL: redis://redis:6379
       APP_ORIGIN: ${APP_ORIGIN:-https://orken.life}
+      ALMA_JOB_PUBLIC_PILOT_ENABLED: ${ALMA_JOB_PUBLIC_PILOT_ENABLED:-false}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-https://orken.life}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?ADMIN_API_TOKEN is required}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}

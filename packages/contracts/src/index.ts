@@ -202,6 +202,7 @@ export type ReportGenerationMeta = {
 
 export type AnalysisStatusResponse = {
   status: AnalysisStatus;
+  reportFormatVersion?: import("#career-report").ReportFormatVersion;
   progress: number;
   stage?: string | null;
   log?: string | null;
@@ -212,11 +213,14 @@ export type AnalysisStatusResponse = {
 
 export type FreeReportResponse = {
   reportFree: ReportFree;
+  reportFormatVersion?: import("#career-report").ReportFormatVersion;
   reportMeta?: ReportGenerationMeta;
 };
 
+export type PremiumReport = ReportFull | import("#career-report").AlmaJobReport;
+
 export type FullReportResponse = {
-  reportFull: ReportFull;
+  reportFull: PremiumReport;
   reportMeta?: ReportGenerationMeta;
 };
 

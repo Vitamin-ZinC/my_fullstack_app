@@ -4,8 +4,8 @@ import { emitProgress } from "../lib/progress.js";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../env.js";
 import { buildFallbackFreeReport, buildFallbackReport } from "../services/report.js";
-import { normalizeUiLocale } from "@levelup/contracts";
-import { generateOpenAiReport, normalizeFullReportValue } from "../services/aiReport.js";
+import { normalizeUiLocale, type PremiumReport } from "@levelup/contracts";
+import { generateOpenAiReport, readPremiumReport } from "../services/aiReport.js";
 import { allowSampleReport, publicReportFailureMessage } from "../services/analysisProgress.js";
 import { sendDueTelegramReminders } from "../services/telegramBot.js";
 import { processTelegramCommunityUpdate, sendDueTelegramCommunityPosts, type TelegramCommunityUpdate } from "../services/telegramCommunityBot.js";
@@ -21,9 +21,10 @@ export const worker = new Worker("analysis", async (job) => {
     include: { mediaAssets: true }
   });
   const answers = analysis.ikigaiAnswers as any;
-  const allowFallbackReport = analysis.reportFormatVersion !== 2 && allowSampleReport(env.NODE_ENV, env.DEV_TOOLS_ENABLED, env.AI_REPORT_FALLBACK_ENABLED);
-  let report = allowFallbackReport ? buildFallbackReport(answers, normalizeUiLocale(analysis.locale)) : null;
-  let reportFree = report ? buildFallbackFreeReport(report, normalizeUiLocale(analysis.locale)) : null;
+  const allowFallbackReport = analysis.reportFormatVersion === 1 && allowSampleReport(env.NODE_ENV, env.DEV_TOOLS_ENABLED, env.AI_REPORT_FALLBACK_ENABLED);
+  const fallback = allowFallbackReport ? buildFallbackReport(answers, normalizeUiLocale(analysis.locale)) : null;
+  let report: PremiumReport | null = fallback;
+  let reportFree = fallback ? buildFallbackFreeReport(fallback, normalizeUiLocale(analysis.locale)) : null;
   let reportModel = allowFallbackReport ? "fallback" : "";
   let reportPromptVersion = analysis.reportVersion;
   let freePromptVersion = analysis.reportVersion;
@@ -103,7 +104,8 @@ export const worker = new Worker("analysis", async (job) => {
   if (!report || !reportFree) {
     throw new Error("AI report generation did not produce a report");
   }
-  report = normalizeFullReportValue(report, normalizeUiLocale(analysis.locale));
+  report = readPremiumReport(report, normalizeUiLocale(analysis.locale), analysis.reportFormatVersion);
+  if (!report) throw new Error("Generated premium report does not match the pinned format");
 
   await prisma.analysis.update({
     where: { id: analysisId },

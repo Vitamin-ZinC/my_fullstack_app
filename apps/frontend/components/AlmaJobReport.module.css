@@ -1,0 +1,164 @@
+.report {
+  --paper: #11191d;
+  --line: #33434a;
+  --ink: #edf4f2;
+  --muted: #b6c6c6;
+  --accent: #6de6d0;
+  --warm: #f0bf80;
+  width: min(100%, 1032px);
+  min-width: 0;
+  margin-inline: auto;
+  color: var(--ink);
+  line-height: 1.54;
+  overflow-wrap: anywhere;
+}
+
+.report :is(h1, h2, h3, p, ul, ol) { margin: 0; }
+.report :is(h1, h2, h3) { line-height: 1.18; letter-spacing: 0; }
+.top, .brand, .nav, .nav a, .printButton, .footer a { display: flex; align-items: center; gap: 8px; }
+.top { justify-content: space-between; gap: 12px; }
+.brand { color: var(--accent); font-size: .79rem; font-weight: 750; flex-wrap: wrap; }
+.brand span { width: 14px; height: 1px; background: var(--line); }
+.header { padding: clamp(16px, 4%, 34px); border-block: 1px solid var(--line); background: var(--paper); }
+.header h1 { font-size: 2.45rem; margin-block: 18px; }
+.recommendation { border-inline-start: 3px solid var(--accent); padding-inline-start: 14px; display: grid; gap: 6px; max-width: 74ch; margin-bottom: 14px; }
+.kicker, .mobileLabel { color: var(--accent); font-size: .8rem; font-weight: 700; }
+.recommendation h3 { font-size: 1.24rem; }
+.recommendation p:not(.kicker) { color: var(--muted); }
+.nav { margin-top: 21px; flex-wrap: wrap; gap: 8px 18px; }
+.nav a, .footer a { color: var(--accent); font-weight: 650; text-decoration: underline; text-underline-offset: .23em; }
+.printButton { flex-shrink: 0; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 6px; font: inherit; cursor: pointer; }
+.printButton:hover, .printButton:focus-visible { border-color: var(--accent); }
+.section { margin-block: 30px; }
+.section > h2 { font-size: 1.46rem; margin-bottom: 12px; scroll-margin-top: 84px; }
+.roles, .risks { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+.role { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: 10px; padding: 13px 10px; border-bottom: 1px solid var(--line); }
+.ordinal { color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 700; }
+.roleBody { display: grid; gap: 5px; }
+.role h3, .risks h3, .decision h3 { font-size: 1.06rem; }
+.roleDetails { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin: 4px 0 0; padding-block: 9px 3px; border-top: 1px solid var(--line); }
+.roleDetails dt, .planFocus strong { color: var(--accent); font-weight: 700; }
+.roleDetails dd { margin: 1px 0 0; color: var(--muted); }
+.quote, .tag { color: var(--muted); font-size: .88rem; }
+.quote span { display: inline-block; font-weight: 650; margin-inline-end: 8px; }
+.check strong, .risks strong { color: var(--accent); margin-inline-end: 6px; }
+.mapLayout { display: grid; align-items: center; grid-template-columns: minmax(110px, .55fr) minmax(0, 1fr); gap: 16px; }
+.diagram :global(.ikigai-premium-map) { max-width: 230px; margin: 0 auto; padding: 0; }
+.zones { padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--line); background: var(--line); }
+.zones > div { background: var(--paper); padding: 11px 12px; }
+.zones dt { color: var(--accent); font-weight: 700; }
+.zones dd, .recording dd { margin: 2px 0 0; }
+.intersection { padding-block: 10px 0; }
+.intersection strong { color: var(--accent); margin-inline-end: 6px; }
+.mediaGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 14px 22px; }
+.mediaGrid > section { border-top: 1px solid var(--line); padding-block-start: 9px; }
+.mediaGrid h3, .planFocus h3 { font-size: 1.08rem; }
+.recording dl { display: flex; padding: 8px 0; gap: 7px 22px; flex-wrap: wrap; margin: 0; }
+.portrait ul { padding-inline-start: 1.2em; margin-block: 7px; }
+.recording dt { color: var(--muted); font-size: .85em; }
+.recording dd { font-weight: 700; }
+.mediaGrid p { color: var(--muted); }
+.risks > li { padding: 11px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+.risks h3 { color: var(--warm); }
+.plan { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.planFocus { border-inline-start: 3px solid var(--accent); padding-inline-start: 10px; margin-bottom: 11px; }
+.plan :is(th, td) { text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); padding: 10px; }
+.plan thead { color: var(--accent); background: var(--paper); }
+.plan tr > :first-child { width: 15%; }
+.plan tr > :nth-child(2) { width: 35%; }
+.plan tr > :nth-child(n+3) { width: 25%; }
+.plan tbody th span { display: block; color: var(--muted); font-size: .84em; font-weight: 400; }
+.plan ul { padding-inline-start: 1.2em; }
+.plan li + li { margin-top: 4px; }
+.duration { color: var(--accent); font-weight: 650; white-space: nowrap; }
+.mobileLabel { display: none; }
+.decision { margin-top: 14px; padding: 12px 14px; border-inline-start: 3px solid var(--warm); background: var(--paper); }
+.decision p { margin-top: 3px; }
+.note { color: var(--muted); font-size: .85rem; }
+.footer { padding-block: 12px 24px; }
+
+@media screen and (max-width: 640px) {
+  .header h1 { font-size: 1.82rem; }
+  .top { align-items: flex-start; }
+  .printButton { font-size: .84rem; }
+  .role { grid-template-columns: 1.75rem minmax(0, 1fr); padding-inline: 3px; gap: 6px; }
+  .roleDetails { grid-template-columns: 1fr; gap: 5px; }
+  .mapLayout { grid-template-columns: 1fr; gap: 7px; }
+  .diagram :global(.ikigai-premium-map) { max-width: 170px; }
+  .zones > div { padding: 8px; }
+  .plan :is(tbody, tr, td, th) { display: block; }
+  .plan thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .plan tr > :nth-child(n) { width: auto; }
+  .plan tr { border-bottom: 1px solid var(--line); }
+  .plan :is(td, th) { border: 0; padding: 7px 10px; }
+  .plan tbody th { background: var(--paper); }
+  .mobileLabel { display: block; }
+}
+
+@page alma-job {
+  size: A4;
+  margin: 12mm 13mm;
+}
+
+@media print {
+  :global(body):has(.report) {
+    page: alma-job;
+    margin: 0;
+    min-height: 0;
+  }
+  :global(body):has(.report) :global(#app.diagnostic-shell),
+  :global(body):has(.report) :global(#app.diagnostic-shell .app-screen) {
+    min-height: 0;
+    padding: 0 !important;
+    margin: 0;
+    display: block;
+  }
+  :global(.diagnostic-shell) .report p { line-height: inherit; }
+  .report {
+    --paper: #eff5f4;
+    --line: #bccdce;
+    --ink: #162326;
+    --muted: #42575a;
+    --accent: #14594f;
+    --warm: #805121;
+    width: auto;
+    margin: 0;
+    font: 9.5pt/1.23 system-ui, sans-serif;
+  }
+  :global(body):has(.report) :global(.language-bar) { display: none !important; }
+  .nav, .printButton, .footer { display: none; }
+  .header { padding: 8pt 10pt; break-inside: avoid; }
+  .header h1 { font-size: 21pt; margin-block: 6pt; }
+  .recommendation { gap: 3pt; max-width: none; margin-bottom: 6pt; break-inside: avoid; break-after: avoid; }
+  .recommendation h3, .section > h2 { font-size: 13pt; }
+  .section { margin-block: 7pt; }
+  .section:last-of-type { margin-bottom: 0; }
+  .section > h2 { break-after: avoid; margin-bottom: 5pt; }
+  .section[aria-labelledby="pilot-risks"] { break-inside: avoid; }
+  .ikigai, .presentation, .planFocus { break-inside: avoid; }
+  .planFocus { margin-bottom: 5pt; break-after: avoid; }
+  .mediaGrid { gap: 9pt; }
+  .mediaGrid > section { padding-block-start: 3pt; }
+  .mediaGrid h3, .planFocus h3 { font-size: 10pt; }
+  .portrait ul { margin-block: 2pt; }
+  .mapLayout { grid-template-columns: 95pt minmax(0, 1fr); gap: 6pt; }
+  .diagram :global(.ikigai-premium-map) { max-width: 85pt; }
+  .diagram :global(.ikigai-svg-map) text { fill: #162326 !important; }
+  .zones > div { padding: 3pt 5pt; }
+  .intersection { padding-block: 5pt 0; }
+  .recording dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5pt; padding-block: 2pt; }
+  .role { grid-template-columns: 18pt minmax(0, 1fr); gap: 5pt; padding: 4pt 3pt; break-inside: avoid; }
+  .roleBody, .risks > li { gap: 2pt; }
+  .roleDetails { gap: 5pt; padding-block: 3pt 1pt; font-size: 8.5pt; }
+  .roleBody:not(:has(.roleDetails)) { display: block; }
+  .roleBody:not(:has(.roleDetails)) > p:not(.tag) { display: inline; }
+  .roleBody:not(:has(.roleDetails)) .check { margin-inline-start: .45em; }
+  .role h3, .risks h3, .decision h3 { font-size: 10pt; }
+  .quote, .tag, .brand, .kicker, .note { font-size: 8pt; }
+  .risks > li { padding: 4pt 3pt; break-inside: avoid; }
+  .plan :is(th, td) { padding: 4pt 5pt; }
+  .plan tr > :first-child { width: 13%; }
+  .plan tr > :last-child { width: 27%; }
+  .plan tr { break-inside: avoid; }
+  .decision { break-inside: avoid; margin-top: 6pt; padding: 4pt 6pt; }
+}

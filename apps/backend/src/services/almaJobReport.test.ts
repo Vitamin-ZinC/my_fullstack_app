@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import test, { after } from "node:test";
+import { copyFile, mkdtemp, rmdir, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { ALMA_JOB_PILOT_SETTING, REPORT_FORMAT_SETTING, type AudioSignalAnalysis } from "@levelup/contracts";
+import { almaJobRecording, buildAlmaJobMessages, parseAlmaJobDraft, readAlmaJobPortrait, readAlmaJobReport } from "./almaJobReport.js";
+
+process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/orken_test";
+process.env.OPENAI_API_KEY = "synthetic-test-key";
+process.env.ORKEN_LLM_API_KEY = "";
+process.env.OPENAI_BASE_URL = "https://gateway.example.invalid/v1";
+process.env.OPENAI_ASYNC_REPORTS_ENABLED = "false";
+process.env.S3_ACCESS_KEY_ID = "";
+process.env.S3_SECRET_ACCESS_KEY = "";
+process.env.S3_BUCKET = "";
+const uploads = await mkdtemp(join(tmpdir(), "orken-pilot-"));
+const photo = join(uploads, "fixture.jpg");
+await copyFile(resolve(import.meta.dirname, "../../../frontend/public/assets/ai-face-hero.jpg"), photo);
+process.env.LOCAL_UPLOAD_DIR = uploads;
+after(async () => { await unlink(photo); await rmdir(uploads); });
+
+const evidence = ["I paint with watercolors and used to write reports for a store."];
+const answers = { love: evidence, good_at: [], world_needs: [], paid_for: [] };
+const roleIds = ["27-1024.00", "13-1161.00", "15-2051.01", "13-1082.00", "13-1023.00"];
+function draft() {
+  return {
+    summary: "Try a graphic design brief first to test whether painting translates into client work. Finish the month with a portfolio draft.",
+    ikigai: {
+      interests: "Painting with watercolors.",
+      capabilities: "You mentioned writing reports for a store.",
+      value: "Try making event information easier to scan.",
+      income: "Ask an exhibition organizer what a paid poster brief would need.",
+      intersection: "Test a poster that communicates the exhibition theme and date at a glance."
+    },
+    roles: roleIds.map((roleId, index) => ({
+      roleId, quote: index === 0 ? "I paint with watercolors" : null,
+      why: `Connection to the typical task for role ${index + 1}.`,
+      firstCheck: `Produce work sample number ${index + 1} before applying.`
+    })),
+    roleDetails: [
+      { roleId: roleIds[0], typicalTask: "Design a legible event poster for an exhibition organizer.", gap: "Check whether working within a client brief is appealing.", checkOutcome: "A viewer can find the date and topic without help." },
+      { roleId: roleIds[1], typicalTask: "Compare three retailers for a team deciding what products to stock.", gap: "Check whether collecting and condensing comparable evidence is engaging.", checkOutcome: "A colleague can reproduce one comparison from the source notes." }
+    ],
+    plan: { roleId: roleIds[0], deliverable: "One annotated poster case study with feedback." },
+    risks: [
+      { risk: "Choosing training too early", consequence: "The course may not cover actual vacancy requirements.", response: "Compare three vacancy descriptions first." },
+      { risk: "Using only your own feedback", consequence: "A brief can look finished but miss the intended audience.", response: "Ask a reviewer to identify one missing criterion." }
+    ],
+    weeks: ["Vacancy notes", "A first design draft", "Revised work sample", "A submission package"].map((outcome, index) => ({
+      actions: [{ task: `Complete action number ${index + 1}.`, minutes: 25 }],
+      reason: "Check the assumptions before investing more time.", outcome
+    })),
+    final_insight: "Continue only if the work sample meets two requirements from the listings."
+  };
+}
+
+test("pilot publishes exactly five canonical roles, four complete weeks, and only supported quotes", () => {
+  const parsed = parseAlmaJobDraft(draft(), evidence, "en");
+  assert.equal(parsed.formatVersion, 3);
+  assert.equal(parsed.promptRevision, 2);
+  assert.equal(parsed.roles.length, 5);
+  assert.equal(parsed.roles[0].title, "Graphic Designer");
+  assert.equal(parsed.roles[0].quote, "I paint with watercolors");
+  assert.equal(parsed.roles[1].quote, null);
+  assert.equal(parsed.weeks.length, 4);
+  assert.deepEqual(parsed.roleDetails?.map(role => role.roleId), roleIds.slice(0, 2));
+  assert.equal(parsed.plan?.roleId, parsed.roles[0].roleId);
+  assert.equal(parsed.ikigai.interests, "Painting with watercolors.");
+  assert.deepEqual(readAlmaJobReport(parsed), parsed);
+  assert.equal(parseAlmaJobDraft(draft(), evidence, "ru").roles[0].title, "Графический дизайнер");
+  assert.match(buildAlmaJobMessages("ru", evidence).systemPrompt, /in Russian/);
+  assert.doesNotMatch(JSON.stringify(parsed), /match|sourceUrl|onetonline|%/i);
+  assert.equal(readAlmaJobReport({ ...parsed, profession: "Invented title" }), null);
+  assert.throws(() => parseAlmaJobDraft(draft(), [], "en"), /quote/);
+  const value = draft();
+  for (const bad of [
+    { ...value, roles: value.roles.slice(0, 4) },
+    { ...value, roles: [value.roles[1], ...value.roles.slice(1)] },
+    { ...value, roles: [{ ...value.roles[0], roleId: "made-up", title: "Made up" }, ...value.roles.slice(1)] },
+    { ...value, roles: [{ ...value.roles[0], why: "A 91 percent match." }, ...value.roles.slice(1)] },
+    { ...value, weeks: value.weeks.slice(1) },
+    { ...value, plan: { ...value.plan, roleId: roleIds[1] } },
+    { ...value, roleDetails: [value.roleDetails[0], { ...value.roleDetails[1], roleId: roleIds[2] }] },
+    { ...value, roleDetails: value.roleDetails.slice(0, 1) },
+    { ...value, roles: [...value.roles.slice(0, 4), { ...value.roles[4], why: "A".repeat(166) }] },
+    { ...value, ikigai: { ...value.ikigai, value: "" } },
+    { ...value, recording: { loudnessRangeDb: 31 } },
+    { ...value, risks: [{ ...value.risks[0], response: "Visit https://example.test" }, value.risks[1]] },
+  ]) assert.throws(() => parseAlmaJobDraft(bad, evidence, "en"));
+  const exploratory = { ...value, roles: value.roles.map(role => ({ ...role, quote: null })) };
+  assert.ok(parseAlmaJobDraft(exploratory, [], "en").roles.every(role => role.quote === null));
+  const { roleDetails, plan, ...legacy } = parsed;
+  assert.ok(readAlmaJobReport({ ...legacy, promptRevision: 1 }));
+  assert.equal(readAlmaJobReport(legacy), null);
+});
+
+test("pilot portrait accepts only visible characteristics, not person-level judgments", () => {
+  const observation = { framing: "head_and_shoulders", lighting: "shadow", visibility: "clear" };
+  assert.deepEqual(readAlmaJobPortrait(observation), observation);
+  assert.equal(readAlmaJobPortrait({ ...observation, emotion: "confidence" }), null);
+  assert.equal(readAlmaJobPortrait({ ...observation, lighting: "trustworthy" }), null);
+  assert.equal(readAlmaJobPortrait({ framing: null, lighting: null, visibility: null }), null);
+});
+
+test("pilot audio only exposes measured, usable recording values", () => {
+  const acoustics = { pauses: { status: "usable", medianMs: 650 },
+    pitch: { status: "limited", rangeSemitones: 2 },
+    loudness: { status: "usable", rangeDb: 4.7 } } as AudioSignalAnalysis;
+  assert.deepEqual(almaJobRecording(acoustics), { medianPauseMs: 650, loudnessRangeDb: 4.7 });
+  assert.equal(almaJobRecording(undefined), undefined);
+  assert.equal(almaJobRecording({
+    ...acoustics, pauses: { ...acoustics.pauses, medianMs: null }, loudness: { ...acoustics.loudness, status: "unavailable" }
+  }), undefined);
+});
+
+test("V3: a matching campaign or verified admin is required, and V1/V2 remain available", async t => {
+  const { createAdminSessionToken } = await import("../lib/auth.js");
+  const { prisma } = await import("../lib/prisma.js");
+  const { resolveNewReportFormat } = await import("./reportFormat.js");
+  const { env } = await import("../env.js");
+  const previous = env.ALMA_JOB_PUBLIC_PILOT_ENABLED;
+  env.ALMA_JOB_PUBLIC_PILOT_ENABLED = false;
+  t.after(() => { env.ALMA_JOB_PUBLIC_PILOT_ENABLED = previous; });
+  const original = prisma.appSetting.findUnique;
+  const settings = new Map<string, string>([[REPORT_FORMAT_SETTING, "classic"]]);
+  prisma.appSetting.findUnique = t.mock.fn(async (input: { where: { key: string } }) =>
+    settings.has(input.where.key) ? { value: settings.get(input.where.key) } : null) as unknown as typeof original;
+  t.after(() => { prisma.appSetting.findUnique = original; });
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: "ALMA-JOB" }), 1);
+  settings.set(ALMA_JOB_PILOT_SETTING, "ALMA-JOB");
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: "ALMA-JOB" }), 1);
+  const token = await createAdminSessionToken();
+  assert.equal(await resolveNewReportFormat(token, { preview: "alma-job" }), 3);
+  env.ALMA_JOB_PUBLIC_PILOT_ENABLED = true;
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: " alma-job " }), 3);
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: "ALMA-JOB-OTHER" }), 1);
+  assert.equal(await resolveNewReportFormat(undefined, { preview: "alma-job" }), 1);
+  assert.equal(await resolveNewReportFormat("invalid", { preview: "alma-job" }), 1);
+  settings.set(ALMA_JOB_PILOT_SETTING, "");
+  settings.set(REPORT_FORMAT_SETTING, "career");
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: "ALMA-JOB" }), 2);
+});
+
+test("V3 isolates portrait evidence from career generation and tolerates a failed observation", async t => {
+  const { prisma } = await import("../lib/prisma.js");
+  const { generateOpenAiReport, readPremiumReport } = await import("./aiReport.js");
+  const { buildFallbackReport, buildFallbackFreeReport } = await import("./report.js");
+  const original = prisma.promptTemplate.findFirst;
+  prisma.promptTemplate.findFirst = t.mock.fn(async () => null) as unknown as typeof original;
+  t.after(() => { prisma.promptTemplate.findFirst = original; });
+  const calls: string[] = [];
+  let rejectPortrait = false;
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    const request = new Request(url, options);
+    assert.equal(new URL(request.url).hostname, "gateway.example.invalid");
+    const body = await request.json() as { messages: unknown; model: string };
+    const content = JSON.stringify(body.messages);
+    const kind = content.includes("orken_alma_job_v3") ? "pilot" : content.includes("ikigai_free_report") ? "free"
+      : content.includes("Assess only visible presentation") ? "portrait" : "legacy";
+    calls.push(kind);
+    if (kind === "pilot") assert.doesNotMatch(content, /image_url|data:image/);
+    if (kind === "portrait") {
+      assert.match(content, /data:image\/jpeg;base64,/);
+      assert.ok(!content.includes(evidence[0]));
+      if (rejectPortrait) return Response.json({ error: "Synthetic provider failure" }, { status: 500 });
+    }
+    const payload = kind === "pilot" ? draft() : kind === "portrait" ? { framing: "tight", lighting: "shadow", visibility: "clear" }
+      : buildFallbackFreeReport(buildFallbackReport(answers, "en"), "en");
+    return Response.json({ id: "synthetic", object: "chat.completion", created: 1, model: body.model,
+      choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: "stop" }] });
+  });
+  const generated = await generateOpenAiReport({ analysisId: "pilot-fixture", locale: "en", answers, mediaAssets: [], reportFormatVersion: 3 });
+  assert.ok(generated && "formatVersion" in generated.report);
+  assert.deepEqual(calls.sort(), ["free", "pilot"]);
+  assert.deepEqual(readPremiumReport(generated.report, "en", 3), generated.report);
+  assert.equal(readPremiumReport({}, "en", 3), null);
+  assert.ok(readPremiumReport({}, "en", 1));
+  const context = { analysisId: "pilot-with-photo", locale: "en", answers,
+    mediaAssets: [{ id: "fixture", type: "PHOTO", key: "fixture.jpg", status: "VERIFIED", mimeType: "image/jpeg" } as any],
+    reportFormatVersion: 3 };
+  calls.length = 0;
+  const withPhoto = await generateOpenAiReport(context);
+  assert.ok(withPhoto && "formatVersion" in withPhoto.report);
+  assert.deepEqual(calls.sort(), ["free", "pilot", "portrait"]);
+  assert.equal(withPhoto.report.portrait?.framing, "tight");
+  assert.deepEqual(readPremiumReport(withPhoto.report, "en", 3), withPhoto.report);
+  rejectPortrait = true;
+  const partial = await generateOpenAiReport(context);
+  assert.ok(partial && "formatVersion" in partial.report);
+  assert.equal(partial.report.portrait, undefined);
+  assert.equal(partial.report.roles.length, 5);
+});

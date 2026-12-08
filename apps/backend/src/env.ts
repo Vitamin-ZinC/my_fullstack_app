@@ -49,6 +49,7 @@ const schema = z.object({
   OPENAI_ASYNC_TIMEOUT_MS: z.coerce.number().int().positive().default(420000),
   OPENAI_ASYNC_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   AI_REPORT_FALLBACK_ENABLED: booleanEnv.default(false),
+  ALMA_JOB_PUBLIC_PILOT_ENABLED: booleanEnv.default(false),
   ANALYSIS_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
   ORKEN_API_KEY_FILE: z.string().default("C:\\Users\\User\\Documents\\API Gate\\.secrets\\orken-key.json"),
   ANTHROPIC_API_KEY: z.string().optional(),

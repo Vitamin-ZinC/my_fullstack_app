@@ -19,11 +19,11 @@ import {
   validateAnalysisAudioSuitability,
   type AudioSuitabilityResult
 } from "../services/audioSuitability.js";
-import { normalizeFreeReportValue, normalizeFullReportValue } from "../services/aiReport.js";
+import { normalizeFreeReportValue, readPremiumReport } from "../services/aiReport.js";
 import { publicReportFailureMessage, resolveAnalysisProgress } from "../services/analysisProgress.js";
 import { sendReportEmail } from "../services/email.js";
 import { buildFallbackFreeReport, buildFallbackReport } from "../services/report.js";
-import { normalizeUiLocale } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, normalizeUiLocale } from "@levelup/contracts";
 import { recordTrafficConversion, recordTrafficReportPaid } from "../services/webTraffic.js";
 import { handleReferralSignup } from "../services/partnerCore.js";
 import { resolveNewReportFormat } from "../services/reportFormat.js";
@@ -53,7 +53,9 @@ export async function analysisRoutes(app: FastifyInstance) {
     const parsedBody = z.object({
       locale: z.string().optional(),
       audioConsent: z.literal(true),
-      audioMimeType: audioMimeTypeSchema.optional().default("audio/webm")
+      audioMimeType: audioMimeTypeSchema.optional().default("audio/webm"),
+      pilotReferralCode: z.string().trim().max(120).optional(),
+      reportPreview: z.literal("alma-job").optional()
     }).safeParse(request.body ?? {});
     if (!parsedBody.success) {
       return reply.code(400).send({
@@ -65,7 +67,10 @@ export async function analysisRoutes(app: FastifyInstance) {
     const locale = (body.locale ?? session.locale ?? getRequestedLocale(request)).slice(0, 12);
     const media = await createMediaUploadUrls(body.audioMimeType);
     const consentedAt = new Date();
-    const reportFormatVersion = await resolveNewReportFormat(request.headers["x-admin-session"]);
+    const reportFormatVersion = await resolveNewReportFormat(request.headers["x-admin-session"], {
+      referralCode: body.pilotReferralCode,
+      preview: body.reportPreview
+    });
     const analysis = await prisma.analysis.create({
       data: {
         sessionId: session.id,
@@ -92,6 +97,7 @@ export async function analysisRoutes(app: FastifyInstance) {
         userId: session.userId,
         analysisId: analysis.id,
         properties: {
+          reportFormatVersion,
           audioConsentAt: consentedAt.toISOString(),
           legalRevision: "2026-07-29",
           privacyPolicyPath: "/privacy",
@@ -248,6 +254,7 @@ export async function analysisRoutes(app: FastifyInstance) {
     const reportMeta = await buildReportGenerationMeta(params.id, analysis.locale);
     return {
       status: analysis.status,
+      reportFormatVersion: analysis.reportFormatVersion,
       progress,
       stage: latestEvent?.stage ?? null,
       log: analysis.status === "FAILED" ? null : latestEvent?.log ?? null,
@@ -276,7 +283,11 @@ export async function analysisRoutes(app: FastifyInstance) {
     const reportMeta = await buildReportGenerationMeta(params.id, analysis.locale);
     const answers = ikigaiAnswersSchema.safeParse(analysis.ikigaiAnswers);
     const questionnairePresent = answers.success && Object.values(answers.data).some(values => values.some(value => value.trim()));
-    return { reportFree: normalizeFreeReportValue(analysis.reportFree, normalizeUiLocale(analysis.locale), questionnairePresent), reportMeta };
+    return {
+      reportFree: normalizeFreeReportValue(analysis.reportFree, normalizeUiLocale(analysis.locale), questionnairePresent),
+      reportFormatVersion: analysis.reportFormatVersion,
+      reportMeta
+    };
   });
 
   app.get("/api/analyses/:id/report/full", async (request, reply) => {
@@ -287,8 +298,8 @@ export async function analysisRoutes(app: FastifyInstance) {
     if (analysis.payment?.status !== "SUCCEEDED") return reply.code(402).send({ error: "Payment required" });
     if (!analysis.reportFull) return reply.code(409).send({ error: "Full report is not available" });
     await recordTrafficReportPaid(request, analysis.id, analysis.payment);
-    const reportFull = normalizeFullReportValue(analysis.reportFull, normalizeUiLocale(analysis.locale));
-    if (analysis.reportFormatVersion === 2 && !reportFull.career_path) {
+    const reportFull = readPremiumReport(analysis.reportFull, normalizeUiLocale(analysis.locale), analysis.reportFormatVersion);
+    if (!reportFull) {
       return reply.code(409).send({ error: "Career roadmap is not available" });
     }
     await prisma.analyticsEvent.create({
@@ -479,7 +490,9 @@ export async function analysisRoutes(app: FastifyInstance) {
     if (!admin) return;
     const params = z.object({ id: z.string() }).parse(request.params);
     const analysis = await prisma.analysis.findUniqueOrThrow({ where: { id: params.id } });
-    if (analysis.reportFormatVersion === 2) return reply.code(409).send({ error: "V2 requires real report generation" });
+    if (analysis.reportFormatVersion === 2 || analysis.reportFormatVersion === ALMA_JOB_REPORT_VERSION) {
+      return reply.code(409).send({ error: "This format requires real report generation" });
+    }
     const answers = ikigaiAnswersSchema.parse(analysis.ikigaiAnswers ?? {
       love: [], good_at: [], world_needs: [], paid_for: []
     });

@@ -5,26 +5,31 @@ import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { ReportFree } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, type FreeReportResponse } from "@levelup/contracts";
 import { IkigaiPremiumMap } from "@/components/IkigaiPremiumMap";
+import { almaJobBenefits } from "@/components/AlmaJobReport";
 import { api, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
 import { Check } from "lucide-react";
 
 export default function FreeReportPage() {
-  useUiLocale();
+  const locale = useUiLocale();
   const text = useSiteText().report.free;
   const { analysisId } = useParams<{ analysisId: string }>();
-  const [report, setReport] = useState<ReportFree | null>(null);
+  const [result, setResult] = useState<FreeReportResponse | null>(null);
+  const report = result?.reportFree;
+  const benefits = result?.reportFormatVersion === ALMA_JOB_REPORT_VERSION ? almaJobBenefits(locale) : text.premiumBenefits;
   const [error, setError] = useState("");
   const [priceLabel, setPriceLabel] = useState<string | null>(null);
 
   useEffect(() => {
     restoreSessionFromUrl();
-    api.getFreeReport(analysisId)
-      .then((result) => setReport(result.reportFree))
-      .catch((reason) => setError(reason instanceof Error ? reason.message : text.loadError));
+    setResult(null);
+    setError("");
     let active = true;
+    api.getFreeReport(analysisId)
+      .then((result) => { if (active) setResult(result); })
+      .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : text.loadError); });
     api.getPaymentConfig().then(config => { if (active) setPriceLabel(config.priceLabel); }).catch(() => undefined);
     return () => { active = false; };
   }, [analysisId, text.loadError]);
@@ -61,7 +66,7 @@ export default function FreeReportPage() {
           <StarterBundleOffer href={`/pay/${analysisId}`} />
           <div className="card cyan-border free-upgrade-card">
           <h2>{text.premiumTitle}{priceLabel && <span className="cyan"> · {priceLabel}</span>}</h2>
-          <ul className="premium-benefits" data-testid="premium-benefits">{text.premiumBenefits.map((item, index) => <li key={index}><Check size={18} aria-hidden="true" /><span>{item}</span></li>)}</ul>
+          <ul className="premium-benefits" data-testid="premium-benefits">{benefits.map((item, index) => <li key={index}><Check size={18} aria-hidden="true" /><span>{item}</span></li>)}</ul>
           <button className="button" data-testid="open-pro-report-link" onClick={() => window.location.assign(`/pay/${analysisId}`)}>
             {priceLabel ? text.premiumButton.replace("{price}", priceLabel) : text.openPremium}
           </button>

@@ -162,7 +162,11 @@ export async function partnerRoutes(app: FastifyInstance) {
     bodyLimit: 1024,
     config: { rateLimit: { max: 40, timeWindow: "1 minute" } }
   }, async (request, reply) => {
-    if (request.headers.origin !== new URL(env.APP_ORIGIN).origin) return reply.code(403).send();
+    const origin = request.headers.origin;
+    const fetchSite = request.headers["sec-fetch-site"];
+    const sameOrigin = origin === new URL(env.APP_ORIGIN).origin
+      || ((!origin || origin === "null") && fetchSite === "same-origin");
+    if (!sameOrigin || fetchSite === "cross-site") return reply.code(403).send();
     const input = z.object({
       code: z.string().max(120),
       clickId: z.uuid()
@@ -170,7 +174,9 @@ export async function partnerRoutes(app: FastifyInstance) {
     if (!input.success) return reply.code(400).send();
     const code = normalizeReferralCode(input.data.code);
     if (!code) return reply.code(400).send();
-    if (/(?:bot|crawler|spider|preview)/i.test(request.headers["user-agent"] ?? "")) return reply.code(204).send();
+    const purpose = `${request.headers["sec-purpose"] ?? ""} ${request.headers.purpose ?? ""}`;
+    if (/(?:bot|crawler|spider|preview)/i.test(request.headers["user-agent"] ?? "")
+      || /(?:prefetch|prerender|preview)/i.test(purpose)) return reply.code(204).send();
     try {
       await recordPartnerReferralClick(code, input.data.clickId);
       return reply.code(204).send();

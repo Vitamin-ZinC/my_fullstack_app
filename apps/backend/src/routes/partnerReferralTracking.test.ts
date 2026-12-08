@@ -43,10 +43,18 @@ test("sends a signed click to the same private Core, with a stable key and witho
     method: "POST", url: "/api/partners/referral-click", payload: { code, clickId: arrival },
     headers: { origin, dnt: "1", "user-agent": agent }
   });
+  const inAppBrowser = (headers: Record<string, string>, arrival = clickId) => app.inject({
+    method: "POST", url: "/api/partners/referral-click", payload: { code: "ORKEN-LINK", clickId: arrival },
+    headers: { "user-agent": "Mozilla/5.0 Telegram-Android/11.3.3", ...headers }
+  });
   assert.equal((await send("ORKEN-LINK", "https://foreign.example")).statusCode, 403);
+  assert.equal((await inAppBrowser({})).statusCode, 403);
+  assert.equal((await inAppBrowser({ origin: "null", "sec-fetch-site": "cross-site" })).statusCode, 403);
+  assert.equal((await inAppBrowser({ origin: "https://foreign.example", "sec-fetch-site": "same-origin" })).statusCode, 403);
   assert.equal((await send("../x")).statusCode, 400);
   assert.equal((await send("..")).statusCode, 400);
-  assert.equal((await send("ORKEN-LINK", undefined, "preview bot")).statusCode, 204);
+  assert.equal((await send("ORKEN-LINK", undefined, "TelegramBot (like TwitterBot)")).statusCode, 204);
+  assert.equal((await inAppBrowser({ "sec-fetch-site": "same-origin", "sec-purpose": "prefetch" })).statusCode, 204);
   assert.equal((await send("FOREIGN-LINK")).statusCode, 404);
   assert.equal((await send("GATEWAY-ERROR")).statusCode, 503);
   assert.equal(recorded.size, 0);
@@ -56,7 +64,10 @@ test("sends a signed click to the same private Core, with a stable key and witho
   const dashArrival = randomUUID();
   assert.equal((await send("-orken", undefined, undefined, dashArrival)).statusCode, 204);
   assert.equal((await send("-ORKEN", undefined, undefined, dashArrival)).statusCode, 204);
-  assert.deepEqual([...recorded], [`orken:click:${clickId}`, `orken:click:${dashArrival}`]);
+  const mobileArrival = randomUUID();
+  assert.equal((await inAppBrowser({ "sec-fetch-site": "same-origin" }, mobileArrival)).statusCode, 204);
+  assert.equal((await inAppBrowser({ origin: "null", "sec-fetch-site": "same-origin" }, mobileArrival)).statusCode, 204);
+  assert.deepEqual([...recorded], [`orken:click:${clickId}`, `orken:click:${dashArrival}`, `orken:click:${mobileArrival}`]);
 });
 
 test("new customer signup uses the Core program without a local plan and an outage retries once", async t => {

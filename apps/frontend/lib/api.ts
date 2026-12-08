@@ -33,6 +33,7 @@ import type {
   FeatureFlag,
   FreeReportResponse,
   FullReportResponse,
+  SupportedLocale,
   HabitConfigResponse,
   HabitCoachingHubResponse,
   HabitMeResponse,
@@ -177,18 +178,32 @@ function hasWindow() {
   return typeof window !== "undefined";
 }
 
+let capturedReferralCode: string | undefined;
+let uncleanedReferralUrl: string | undefined;
+
+function createReferralClickId() {
+  const crypto = window.crypto;
+  if (typeof crypto?.randomUUID === "function") return crypto.randomUUID();
+  if (typeof crypto?.getRandomValues !== "function") return undefined;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 async function submitReferralClick(code: string, clickId: string) {
   const body = JSON.stringify({ code, clickId });
-  const send = () => fetch(`${API_URL}/api/partners/referral-click`, {
+  const send = async (keepalive: boolean) => fetch(`${API_URL}/api/partners/referral-click`, {
     method: "POST",
     credentials: "omit",
-    referrerPolicy: "no-referrer",
-    keepalive: true,
+    referrerPolicy: "strict-origin",
+    ...(keepalive ? { keepalive: true } : {}),
     headers: { "Content-Type": "application/json" },
     body
   });
-  const response = await send().catch(() => null);
-  if (!response || response.status >= 500) await send().catch(() => null);
+  const response = await send(true).catch(() => null);
+  if (!response || response.status >= 500) await send(false).catch(() => null);
 }
 
 export function captureReferralFromUrl() {
@@ -196,13 +211,26 @@ export function captureReferralFromUrl() {
   const url = new URL(window.location.href);
   const raw = url.searchParams.get("ref") ?? url.searchParams.get("referralCode");
   const code = raw?.trim();
-  if (!code || code.length > 120 || !/^[A-Za-z0-9._-]+$/.test(code)) return null;
+  if (!code || code.length > 120 || !/^[A-Za-z0-9._-]+$/.test(code) || !/[A-Za-z0-9]/.test(code)) {
+    uncleanedReferralUrl = undefined;
+    return null;
+  }
   const normalized = code.toUpperCase();
+  if (uncleanedReferralUrl === url.href) return normalized;
+  capturedReferralCode = normalized;
   try { window.localStorage.setItem(REFERRAL_CODE_KEY, normalized); } catch { /* Click tracking does not require persistent storage. */ }
+  const arrivalUrl = url.href;
   url.searchParams.delete("ref");
   url.searchParams.delete("referralCode");
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  if (typeof crypto.randomUUID === "function") void submitReferralClick(normalized, crypto.randomUUID());
+  try {
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    uncleanedReferralUrl = undefined;
+  } catch {
+    // Some embedded browsers restrict the History API.
+    uncleanedReferralUrl = arrivalUrl;
+  }
+  const clickId = createReferralClickId();
+  if (clickId) void submitReferralClick(normalized, clickId);
   return normalized;
 }
 
@@ -210,6 +238,7 @@ function readStoredReferralCode() {
   if (!hasWindow()) return undefined;
   const captured = captureReferralFromUrl();
   if (captured) return captured;
+  if (capturedReferralCode) return capturedReferralCode;
   try { return window.localStorage.getItem(REFERRAL_CODE_KEY)?.trim() || undefined; } catch { return undefined; }
 }
 
@@ -645,6 +674,14 @@ export const api = {
   getStatus: (analysisId: string) => request<AnalysisStatusResponse>(`/api/analyses/${analysisId}/status`),
   getFreeReport: (analysisId: string) => request<FreeReportResponse>(`/api/analyses/${analysisId}/report/free`),
   getFullReport: (analysisId: string) => request<FullReportResponse>(`/api/analyses/${analysisId}/report/full`),
+  translateFreeReport: (analysisId: string, language: SupportedLocale, signal: AbortSignal) =>
+    request<FreeReportResponse>(`/api/analyses/${analysisId}/report/free/translation`, {
+      method: "POST", body: JSON.stringify({ language }), signal
+    }),
+  translateFullReport: (analysisId: string, language: SupportedLocale, signal: AbortSignal) =>
+    request<FullReportResponse>(`/api/analyses/${analysisId}/report/full/translation`, {
+      method: "POST", body: JSON.stringify({ language }), signal
+    }),
   saveReportContact: (analysisId: string, email: string) => request<ReportContactResponse>(`/api/analyses/${analysisId}/contact`, {
     method: "POST",
     body: JSON.stringify({ email, referralCode: readStoredReferralCode() })

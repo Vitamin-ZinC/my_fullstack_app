@@ -27,8 +27,8 @@ needed. Report access still uses the normal ownership and payment checks.
   Complete new diagnostics and verify they show V3 and the existing format
   respectively, with no change to earlier purchased reports.
 - Test clear career history, a specific hobby, and minimal relevant evidence.
-  V3 revision 2 requires five distinct catalog entries. The first two include a
-  typical task, something to verify and an observable success criterion; the
+  V3 revision 3 requires five distinct catalog entries. The first two include a
+  typical task, something to verify, a distinct practical risk and an observable success criterion; the
   other three stay brief. Four structured weeks lead to one deliverable for the
   first role, backed by an Ikigai map and two or three risks. Personal quotes
   must be present in input; a role without a direct quote is exploratory.
@@ -37,11 +37,14 @@ needed. Report access still uses the normal ownership and payment checks.
   sections. A portrait request can only return framing, lighting and visibility
   observations; an inconclusive request is omitted without blocking the
   report. The career generator never receives the image or photo observations.
-  Saved revision 1 reports remain readable without regeneration.
+  Saved revisions 1 and 2 remain readable without regeneration; missing
+  observations and role risks are not fabricated.
 - Test RU and EN. The premium generator uses the story and any explicit
   answers; it does not infer suitability from appearance or voice acoustics.
-  The diagram is retained. The optional recording section uses only usable
-  server measurements; unavailable metrics are omitted. Generated prose
+  The diagram can select each zone, with all zones included in print. The
+  optional recording section uses only usable server measurements, including
+  transcript-based speaking pace when recording quality permits; unavailable
+  metrics are omitted. Generated prose
   follows the analysis locale; original quotes are not rewritten.
 - Save a PDF using the report button. Check that the summary, all five
   roles, all four weeks and the final decision are present; that the

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ALMA_JOB_REPORT_VERSION, type AlmaJobReport, type AudioSignalAnalysis, type UiLocale } from "@levelup/contracts";
+import type { VoiceSignalMetrics } from "./audioMetrics.js";
 import { marketOccupationChoices } from "./careerReport.js";
 
 const catalog = new Map<string, { ru: string; en: string }>(
@@ -22,12 +23,13 @@ const week = z.strictObject({
   reason: prose(190),
   outcome: prose(180)
 });
-const details = z.array(z.strictObject({
+const detail = z.strictObject({
   roleId: role.shape.roleId,
   typicalTask: prose(155),
   gap: prose(165),
   checkOutcome: prose(155)
-})).length(2);
+});
+const tradeoff = prose(180);
 const plan = z.strictObject({ roleId: role.shape.roleId, deliverable: prose(170) });
 const coreDraft = z.strictObject({
   summary: prose(340),
@@ -39,7 +41,7 @@ const coreDraft = z.strictObject({
   weeks: z.array(week).length(4),
   final_insight: prose(220)
 });
-const draft = coreDraft.extend({ roleDetails: details, plan });
+const draft = coreDraft.extend({ roleDetails: z.array(detail.extend({ tradeoff })).length(2), plan });
 const portrait = z.strictObject({
   framing: z.enum(["head_and_shoulders", "tight", "distant"]).nullable(),
   lighting: z.enum(["even", "shadow", "backlit"]).nullable(),
@@ -51,10 +53,11 @@ const stored = coreDraft.extend({
   occupationLocale: z.enum(["en", "ru"]),
   roles: z.array(role.extend({ title: z.string().min(2).max(120) })).length(5),
   profession: z.string().min(2).max(120),
-  roleDetails: details.optional(),
+  roleDetails: z.array(detail.extend({ tradeoff: tradeoff.optional() })).length(2).optional(),
   plan: plan.optional(),
   portrait: portrait.refine(value => Object.values(value).some(observation => observation !== null)).optional(),
   recording: z.strictObject({
+    speechRateWpm: z.number().int().positive().max(600).optional(),
     medianPauseMs: z.number().positive().max(180000).optional(),
     pitchRangeSemitones: z.number().nonnegative().max(40).optional(),
     loudnessRangeDb: z.number().nonnegative().max(100).optional()
@@ -62,7 +65,7 @@ const stored = coreDraft.extend({
   career_action: z.string().min(1).max(800)
 });
 
-export const almaJobPromptRevision = 2;
+export const almaJobPromptRevision = 3;
 export const almaJobJsonSchema = z.toJSONSchema(draft, { unrepresentable: "any" });
 export const almaJobPortraitJsonSchema = z.toJSONSchema(portrait);
 
@@ -91,6 +94,11 @@ function assertCareerFocus(value: z.infer<typeof coreDraft> & Pick<AlmaJobReport
   }
 }
 
+function assertRoleTradeoffs(details: AlmaJobReport["roleDetails"]) {
+  const tradeoffs = details?.flatMap(item => item.tradeoff ? [item.tradeoff] : []) ?? [];
+  if (tradeoffs.length !== 2 || !distinct(tradeoffs)) throw new Error("Give each of the first two roles a distinct practical risk");
+}
+
 export function buildAlmaJobMessages(locale: UiLocale, evidence: string[]) {
   return {
     systemPrompt: [
@@ -100,7 +108,7 @@ export function buildAlmaJobMessages(locale: UiLocale, evidence: string[]) {
       "For each role, explain in plain language how a specific reported interest, activity or transferable experience connects to one typical task of the role. Do not treat interests as established skills. Carry a concrete named hobby into a relevant role when possible, but do not shoehorn it into unrelated roles.",
       "Set quote to an exact contiguous excerpt of one input snippet (original language), or null when no direct evidence supports the connection. Quote only relevant work/interests, never names, contact details or private health details. When quote is null, describe a hypothesis the reader can test, not a personal fact.",
       "For each role give a different concrete first check the reader can do, with a specific output. Prefer starting with a small work sample or comparing actual vacancy requirements over buying courses. No generic encouragement or repeated limitations.",
-      "Keep roles three through five brief: one sentence about the connection (why max 165 characters) and one quick check (firstCheck max 145 characters). For roles one and two only, add roleDetails in the same order: describe one typical task (what a worker is asked to produce and for whom), the most important gap to verify (do not claim a skill is missing without evidence), and one observable success criterion for that role's firstCheck. Do not copy the same reason or experiment into both roles.",
+      "Keep roles three through five brief: one sentence about the connection (why max 165 characters) and one quick check (firstCheck max 145 characters). For roles one and two, make why explicit: connect a distinct fact from the story to a specific task and explain how the experience could transfer. Add roleDetails in the same order: typicalTask (what a worker produces and for whom), gap (an important skill or preference to verify), tradeoff (a realistic risk of this role's work or entry path, phrased conditionally; do not claim a personal weakness), and checkOutcome (an observable outcome of firstCheck). Make firstCheck address the gap or tradeoff. Do not copy reasons, risks or experiments between roles or repeat the general risks here.",
       "Write a two-sentence summary: the best direction to explore first and why, with a realistic 30-day outcome. Give the two or three most consequential career decision risks; each needs a consequence and one practical mitigation, not a diagnosis.",
       "Keep a compact Ikigai map. interests: an activity the person actually enjoys; capabilities: a skill or experience they actually reported; value: a concrete problem and audience to test; income: a plausible paid task to validate, not an earnings claim. For any unknown zone write one practical question, never a guess about the person. intersection: link the zones in one testable professional proposition, not a slogan or repeated summary.",
       "Set plan.roleId to the first role, and name one tangible deliverable. All four weeks, including validation, feedback and final application or keep/change decision, must work on that one role and deliverable, not switch occupations. Cover days 1–7, 8–14, 15–21 and 22–30 with one or two distinct timed actions, why now, and a tangible result with a done criterion.",
@@ -114,6 +122,7 @@ export function parseAlmaJobDraft(input: unknown, evidence: string[], locale: Ui
   const value = draft.parse(input);
   assertDistinct(value);
   assertCareerFocus(value);
+  assertRoleTradeoffs(value.roleDetails);
   if (value.roles.slice(2).some(item => item.why.length > 165 || item.firstCheck.length > 145)) {
     throw new Error("Keep the last three roles brief: why at most 165 characters, firstCheck at most 145");
   }
@@ -138,6 +147,7 @@ export function readAlmaJobReport(input: unknown): AlmaJobReport | null {
   try {
     assertDistinct(value);
     if (value.promptRevision >= 2 || value.roleDetails || value.plan) assertCareerFocus(value);
+    if (value.promptRevision >= 3) assertRoleTradeoffs(value.roleDetails);
   } catch { return null; }
   return value;
 }
@@ -148,10 +158,13 @@ export function localizeAlmaJobTitles(value: AlmaJobReport, locale: UiLocale): A
     career_action: value.weeks.map(item => item.outcome).join("\n") };
 }
 
-export function almaJobRecording(acoustics?: AudioSignalAnalysis | null): AlmaJobReport["recording"] {
+export function almaJobRecording(acoustics?: AudioSignalAnalysis | null, pace?: Pick<VoiceSignalMetrics, "quality" | "speechRateWpm"> | null): AlmaJobReport["recording"] {
   if (!acoustics) return undefined;
   const { pauses, pitch, loudness } = acoustics;
+  const wpm = pace?.speechRateWpm;
   const metrics = {
+    ...(acoustics.speechSeconds >= 10 && (pace?.quality === "good" || pace?.quality === "usable") &&
+      wpm != null && Number.isInteger(wpm) && wpm > 0 && wpm <= 600 ? { speechRateWpm: wpm } : {}),
     ...(pauses.status === "usable" && pauses.medianMs !== null && pauses.medianMs > 0 ? { medianPauseMs: pauses.medianMs } : {}),
     ...(pitch.status === "usable" && pitch.rangeSemitones !== null ? { pitchRangeSemitones: pitch.rangeSemitones } : {}),
     ...(loudness.status === "usable" && loudness.rangeDb !== null ? { loudnessRangeDb: loudness.rangeDb } : {})

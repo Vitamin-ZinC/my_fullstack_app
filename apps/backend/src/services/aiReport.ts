@@ -620,7 +620,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
       ]);
       if (free.status === "rejected") throw free.reason;
       if (pilot.status === "rejected") throw pilot.reason;
-      const recording = almaJobRecording(voiceMetrics?.acoustics);
+      const recording = almaJobRecording(voiceMetrics?.acoustics, voiceMetrics);
       const photoObservations = portrait.status === "fulfilled" ? portrait.value : null;
       reportProgress(context, 96, "Собираем итоговый отчёт...", "Assembling the final report...");
       return {

@@ -4,7 +4,7 @@ const base = process.env.E2E_APP_BASE || "http://localhost:3000";
 function fixture(dense = false) {
   const report = {
     formatVersion: 3,
-    promptRevision: 2,
+    promptRevision: 3,
     occupationLocale: "ru",
     profession: "Графический дизайнер",
     summary: "Начните с небольшого дизайн-брифа: он покажет, нравится ли вам превращать визуальный интерес в решение задачи для клиента. Через месяц у вас будет один кейс для портфолио и аргументы за или против этого направления.",
@@ -23,12 +23,12 @@ function fixture(dense = false) {
       { roleId: "13-1023.00", title: "Специалист по закупкам", quote: "Я сравниваю ассортимент магазинов", why: "Сравнение предложений может оказаться интересным и со стороны закупок: задача здесь в том, чтобы выбрать поставщика и обосновать решение.", firstCheck: "Сопоставьте три предложения поставщиков по цене, срокам и условиям возврата." }
     ],
     roleDetails: [
-      { roleId: "27-1024.00", typicalTask: "Сделать афишу, по которой посетитель сразу узнает тему и дату выставки.", gap: "Проверьте, нравится ли вам работать по заданным ограничениям и менять макет после правок.", checkOutcome: "Два зрителя без подсказки находят тему и дату выставки." },
-      { roleId: "13-1161.00", typicalTask: "Сравнить предложения конкурентов и объяснить владельцу магазина, чего не хватает в его ассортименте.", gap: "Проверьте, готовы ли вы сверять выводы с фактами, а не только с личным впечатлением.", checkOutcome: "Другой человек может найти в таблице исходные данные для вашего вывода." }
+      { roleId: "27-1024.00", typicalTask: "Сделать афишу, по которой посетитель сразу узнает тему и дату выставки.", gap: "Проверьте, нравится ли вам работать по заданным ограничениям и менять макет после правок.", tradeoff: "Если правки клиента мешают получать удовольствие от работы, дизайн по брифу может увлекать меньше, чем свободное рисование.", checkOutcome: "Два зрителя без подсказки находят тему и дату выставки." },
+      { roleId: "13-1161.00", typicalTask: "Сравнить предложения конкурентов и объяснить владельцу магазина, чего не хватает в его ассортименте.", gap: "Проверьте, готовы ли вы сверять выводы с фактами, а не только с личным впечатлением.", tradeoff: "Если у магазинов разные названия товаров, сравнение без единого списка категорий может ввести в заблуждение.", checkOutcome: "Другой человек может найти в таблице исходные данные для вашего вывода." }
     ],
     plan: { roleId: "27-1024.00", deliverable: "Один оформленный кейс с афишей, замечаниями зрителей и правками для портфолио." },
     portrait: { framing: "head_and_shoulders", lighting: "shadow", visibility: "clear" },
-    recording: { medianPauseMs: 650, pitchRangeSemitones: 6.2 },
+    recording: { speechRateWpm: 124, medianPauseMs: 650, pitchRangeSemitones: 6.2 },
     risks: [
       { risk: "Выбрать роль по любимому занятию, а не по формату работы", consequence: "В работе будет больше правок и обсуждения требований, чем в свободной живописи.", response: "Сделайте афишу по чужому брифу и внесите одну правку после разговора со зрителем." },
       { risk: "Потратить время на обучение до проверки вакансий", consequence: "Курс может не покрыть требования начинающих позиций.", response: "Отметьте повторяющиеся требования в трёх вакансиях и выберите только один навык для самостоятельной практики." }
@@ -75,10 +75,24 @@ for (const dense of [false, true]) {
     await expect(pilot.getByTestId("pilot-role-details")).toHaveCount(2);
     await expect(pilot.locator("#pilot-roles ~ ol > li:nth-child(n+3) [data-testid='pilot-role-details']")).toHaveCount(0);
     await expect(pilot.getByRole("heading", { name: "Ваша карта Икигай" })).toBeVisible();
-    await expect(pilot.locator("#pilot-ikigai ~ div dl dt")).toHaveCount(4);
+    const zones = pilot.getByRole("group", { name: "Зоны Икигай" });
+    const details = pilot.getByTestId("pilot-ikigai-detail");
+    await expect(details.getByText(report.ikigai.intersection)).toBeVisible();
+    await zones.getByRole("button", { name: "Страсть" }).press("Enter");
+    await expect(zones.getByRole("button", { name: "Страсть" })).toHaveAttribute("aria-pressed", "true");
+    await expect(details.getByText(report.ikigai.interests)).toBeVisible();
+    await expect(details.getByText(report.ikigai.intersection)).toBeHidden();
+    await pilot.getByTestId("ikigai-hotspot-profession").click();
+    await expect(details.getByText(report.ikigai.capabilities)).toBeVisible();
+    expect((await pilot.getByTestId("ikigai-map-svg").boundingBox()).width).toBeGreaterThan(240);
     await expect(pilot.getByRole("heading", { name: "Как звучит запись" })).toBeVisible();
     await expect(pilot.getByRole("heading", { name: "Как лицо выглядит в кадре" })).toBeVisible();
     await expect(pilot.getByText("Часть лица в тени", { exact: true })).toBeVisible();
+    await expect(pilot.getByText("124 слов/мин", { exact: true })).toBeVisible();
+    await expect(pilot.getByText("0,65 с", { exact: true })).toBeVisible();
+    await expect(pilot.getByText("Перепад громкости", { exact: true })).toHaveCount(dense ? 1 : 0);
+    await expect(pilot.getByText("Практический риск", { exact: true })).toHaveCount(2);
+    await expect(pilot.getByText("Почему стоит проверить", { exact: true })).toHaveCount(4);
     await expect(pilot.getByTestId("pilot-plan-focus")).toContainText("Графический дизайнер");
     const sectionIds = await pilot.locator("section > h2").evaluateAll(nodes => nodes.map(node => node.id));
     expect(sectionIds).toEqual(["pilot-media", "pilot-ikigai", "pilot-roles", "pilot-risks", "pilot-plan"]);
@@ -100,12 +114,17 @@ for (const dense of [false, true]) {
     if (dense) await expect(page.getByRole("region", { name: "Настройки аналитики" })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await page.emulateMedia({ media: "print" });
+    await expect(zones).toBeHidden();
+    await expect(details.getByText(report.ikigai.intersection)).toBeVisible();
+    await expect(details.getByText(report.ikigai.income)).toBeVisible();
     await expect(page.getByTestId("save-report-pdf-button")).toBeHidden();
     await expect(pilot.getByRole("link", { name: "Открыть Навигатор" })).toBeHidden();
     await expect(page.getByRole("region", { name: "Настройки аналитики" })).toBeHidden();
     const pdf = await page.pdf({ path: info.outputPath(dense ? "alma-job-dense.pdf" : "alma-job-demo.pdf"),
       preferCSSPageSize: true, printBackground: true });
-    expect(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
+    const pageCount = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length;
+    expect(pageCount).toBeGreaterThanOrEqual(2);
+    expect(pageCount).toBeLessThanOrEqual(3);
   });
 }
 

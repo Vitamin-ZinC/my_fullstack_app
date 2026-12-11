@@ -19,14 +19,14 @@ export type AlmaJobReport = {
   profession: string;
   summary: string;
   ikigai: { interests: string; capabilities: string; value: string; income: string; intersection: string };
-  recording?: { medianPauseMs?: number; pitchRangeSemitones?: number; loudnessRangeDb?: number };
+  recording?: { speechRateWpm?: number; medianPauseMs?: number; pitchRangeSemitones?: number; loudnessRangeDb?: number };
   portrait?: {
     framing: "head_and_shoulders" | "tight" | "distant" | null;
     lighting: "even" | "shadow" | "backlit" | null;
     visibility: "clear" | "partly_obscured" | null;
   };
   roles: Array<{ roleId: string; title: string; quote: string | null; why: string; firstCheck: string }>;
-  roleDetails?: Array<{ roleId: string; typicalTask: string; gap: string; checkOutcome: string }>;
+  roleDetails?: Array<{ roleId: string; typicalTask: string; gap: string; tradeoff?: string; checkOutcome: string }>;
   plan?: { roleId: string; deliverable: string };
   risks: Array<{ risk: string; consequence: string; response: string }>;
   weeks: Array<{ actions: Array<{ task: string; minutes: number }>; reason: string; outcome: string }>;

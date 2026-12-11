@@ -39,8 +39,8 @@ function draft() {
       firstCheck: `Produce work sample number ${index + 1} before applying.`
     })),
     roleDetails: [
-      { roleId: roleIds[0], typicalTask: "Design a legible event poster for an exhibition organizer.", gap: "Check whether working within a client brief is appealing.", checkOutcome: "A viewer can find the date and topic without help." },
-      { roleId: roleIds[1], typicalTask: "Compare three retailers for a team deciding what products to stock.", gap: "Check whether collecting and condensing comparable evidence is engaging.", checkOutcome: "A colleague can reproduce one comparison from the source notes." }
+      { roleId: roleIds[0], typicalTask: "Design a legible event poster for an exhibition organizer.", gap: "Check whether working within a client brief is appealing.", tradeoff: "If revisions feel draining, repeated client feedback may make this work less appealing than free painting.", checkOutcome: "A viewer can find the date and topic without help." },
+      { roleId: roleIds[1], typicalTask: "Compare three retailers for a team deciding what products to stock.", gap: "Check whether collecting and condensing comparable evidence is engaging.", tradeoff: "If the shops use different product labels, the initial comparison may not hold.", checkOutcome: "A colleague can reproduce one comparison from the source notes." }
     ],
     plan: { roleId: roleIds[0], deliverable: "One annotated poster case study with feedback." },
     risks: [
@@ -58,7 +58,7 @@ function draft() {
 test("pilot publishes exactly five canonical roles, four complete weeks, and only supported quotes", () => {
   const parsed = parseAlmaJobDraft(draft(), evidence, "en");
   assert.equal(parsed.formatVersion, 3);
-  assert.equal(parsed.promptRevision, 2);
+  assert.equal(parsed.promptRevision, 3);
   assert.equal(parsed.roles.length, 5);
   assert.equal(parsed.roles[0].title, "Graphic Designer");
   assert.equal(parsed.roles[0].quote, "I paint with watercolors");
@@ -82,6 +82,8 @@ test("pilot publishes exactly five canonical roles, four complete weeks, and onl
     { ...value, weeks: value.weeks.slice(1) },
     { ...value, plan: { ...value.plan, roleId: roleIds[1] } },
     { ...value, roleDetails: [value.roleDetails[0], { ...value.roleDetails[1], roleId: roleIds[2] }] },
+    { ...value, roleDetails: [{ ...value.roleDetails[0], tradeoff: undefined }, value.roleDetails[1]] },
+    { ...value, roleDetails: [value.roleDetails[0], { ...value.roleDetails[1], tradeoff: value.roleDetails[0].tradeoff }] },
     { ...value, roleDetails: value.roleDetails.slice(0, 1) },
     { ...value, roles: [...value.roles.slice(0, 4), { ...value.roles[4], why: "A".repeat(166) }] },
     { ...value, ikigai: { ...value.ikigai, value: "" } },
@@ -93,6 +95,9 @@ test("pilot publishes exactly five canonical roles, four complete weeks, and onl
   const { roleDetails, plan, ...legacy } = parsed;
   assert.ok(readAlmaJobReport({ ...legacy, promptRevision: 1 }));
   assert.equal(readAlmaJobReport(legacy), null);
+  const previous = { ...parsed, roleDetails: roleDetails?.map(({ tradeoff: _tradeoff, ...detail }) => detail) };
+  assert.ok(readAlmaJobReport({ ...previous, promptRevision: 2 }));
+  assert.equal(readAlmaJobReport(previous), null);
 });
 
 test("pilot portrait accepts only visible characteristics, not person-level judgments", () => {
@@ -104,10 +109,16 @@ test("pilot portrait accepts only visible characteristics, not person-level judg
 });
 
 test("pilot audio only exposes measured, usable recording values", () => {
-  const acoustics = { pauses: { status: "usable", medianMs: 650 },
+  const acoustics = { speechSeconds: 21, pauses: { status: "usable", medianMs: 650 },
     pitch: { status: "limited", rangeSemitones: 2 },
     loudness: { status: "usable", rangeDb: 4.7 } } as AudioSignalAnalysis;
   assert.deepEqual(almaJobRecording(acoustics), { medianPauseMs: 650, loudnessRangeDb: 4.7 });
+  const pace = { quality: "good" as const, speechRateWpm: 124 };
+  assert.equal(almaJobRecording(acoustics, pace)?.speechRateWpm, 124);
+  assert.equal(almaJobRecording({ ...acoustics, speechSeconds: 6 }, pace)?.speechRateWpm, undefined);
+  assert.equal(almaJobRecording(acoustics, { ...pace, quality: "weak" })?.speechRateWpm, undefined);
+  assert.equal(almaJobRecording(acoustics, { ...pace, speechRateWpm: 601 })?.speechRateWpm, undefined);
+  assert.equal(almaJobRecording(null, pace), undefined);
   assert.equal(almaJobRecording(undefined), undefined);
   assert.equal(almaJobRecording({
     ...acoustics, pauses: { ...acoustics.pauses, medianMs: null }, loudness: { ...acoustics.loudness, status: "unavailable" }

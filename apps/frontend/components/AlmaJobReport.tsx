@@ -1,7 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Printer } from "lucide-react";
+import { useId, useState } from "react";
 import type { AlmaJobReport as Report, UiLocale } from "@levelup/contracts";
-import { IkigaiPremiumMap } from "@/components/IkigaiPremiumMap";
+import { IkigaiPremiumMap, type IkigaiZoneId } from "@/components/IkigaiPremiumMap";
 import styles from "./AlmaJobReport.module.css";
 
 export function almaJobBenefits(locale: UiLocale) {
@@ -55,19 +58,7 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
       </div> : <p className={styles.tag}>{en ? "There are no reliable recording measurements or photo observations to include." : "Нет надёжных измерений записи или наблюдений по кадру, которые можно включить в отчёт."}</p>}
     </section>}
 
-    <section className={`${styles.section} ${styles.ikigai}`} aria-labelledby="pilot-ikigai">
-      <h2 id="pilot-ikigai">{mapTitle}</h2>
-      <div className={styles.mapLayout}>
-        <div className={styles.diagram} aria-hidden="true"><IkigaiPremiumMap allActive showPanel={false} /></div>
-        <dl className={styles.zones}>
-          <div><dt>{en ? "What interests you" : "Что вам интересно"}</dt><dd>{report.ikigai.interests}</dd></div>
-          <div><dt>{en ? "What you can build on" : "Что вы уже умеете"}</dt><dd>{report.ikigai.capabilities}</dd></div>
-          <div><dt>{en ? "Who could benefit" : "Кому это может быть полезно"}</dt><dd>{report.ikigai.value}</dd></div>
-          <div><dt>{en ? "What could be paid work" : "За какую задачу могут платить"}</dt><dd>{report.ikigai.income}</dd></div>
-        </dl>
-      </div>
-      <p className={styles.intersection}><strong>{en ? "At the intersection" : "На пересечении"}</strong> {report.ikigai.intersection}</p>
-    </section>
+    <PilotIkigai value={report.ikigai} locale={locale} title={mapTitle} />
 
     <section className={styles.section} aria-labelledby="pilot-roles">
       <h2 id="pilot-roles">{labels.roles}</h2>
@@ -87,13 +78,15 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
               {role.quote
                 ? <div className={styles.quote}><span>{labels.speech}</span><q>{role.quote}</q></div>
                 : <p className={styles.tag}>{labels.exploratory}</p>}
-              <p>{role.why}</p>
-              <p className={styles.check}><strong>{labels.check}</strong> {role.firstCheck}</p>
+              <p className={styles.reason}><strong>{role.quote ? (en ? "Why explore it" : "Почему стоит проверить") : (en ? "What makes it worth a try" : "Что здесь стоит попробовать")}</strong> {role.why}</p>
               {detail && <dl className={styles.roleDetails} data-testid="pilot-role-details">
                 <div><dt>{en ? "Typical task" : "Типичная задача"}</dt><dd>{detail.typicalTask}</dd></div>
-                <div><dt>{en ? "What to verify" : "Что проверить в себе"}</dt><dd>{detail.gap}</dd></div>
+                <div><dt>{en ? "What to verify" : "Что нужно проверить"}</dt><dd>{detail.gap}</dd></div>
+                {detail.tradeoff && <div><dt>{en ? "Practical risk" : "Практический риск"}</dt><dd>{detail.tradeoff}</dd></div>}
+                <div><dt>{en ? "What to try" : "Что попробовать"}</dt><dd>{role.firstCheck}</dd></div>
                 <div><dt>{en ? "What counts as success" : "Признак успеха"}</dt><dd>{detail.checkOutcome}</dd></div>
               </dl>}
+              {!detail && <p className={styles.check}><strong>{labels.check}</strong> {role.firstCheck}</p>}
             </div>
           </li>;
         })}
@@ -141,23 +134,68 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
   </article>;
 }
 
+function PilotIkigai({ value, locale, title }: { value: Report["ikigai"]; locale: UiLocale; title: string }) {
+  const en = locale === "en";
+  const [active, setActive] = useState<IkigaiZoneId>("ikigai");
+  const panelId = useId();
+  const zones: Array<{ id: IkigaiZoneId; label: string; title: string; text: string }> = [
+    { id: "passion", label: en ? "Passion" : "Страсть", title: en ? "What interests you" : "Что вам интересно", text: value.interests },
+    { id: "mission", label: en ? "Mission" : "Миссия", title: en ? "Who could benefit" : "Кому это может быть полезно", text: value.value },
+    { id: "profession", label: en ? "Profession" : "Профессия", title: en ? "What you can build on" : "Что вы уже умеете", text: value.capabilities },
+    { id: "vocation", label: en ? "Vocation" : "Призвание", title: en ? "What could be paid work" : "За какую задачу могут платить", text: value.income },
+    { id: "ikigai", label: "Икигай", title: en ? "At the intersection" : "На пересечении", text: value.intersection }
+  ];
+  return <section className={`${styles.section} ${styles.ikigai}`} aria-labelledby="pilot-ikigai">
+    <h2 id="pilot-ikigai">{title}</h2>
+    <div className={styles.mapLayout}>
+      <div className={styles.diagram}><IkigaiPremiumMap selection={{ zone: active, onChange: setActive }} showPanel={false} /></div>
+      <div className={styles.mapDetails}>
+        <div className={styles.zoneControls} role="group" aria-label={en ? "Ikigai zones" : "Зоны Икигай"}>
+          {zones.map(zone => <button key={zone.id} type="button" aria-pressed={active === zone.id} aria-controls={panelId} onClick={() => setActive(zone.id)}>
+            {en && zone.id === "ikigai" ? "Ikigai" : zone.label}
+          </button>)}
+        </div>
+        <dl className={styles.zones} id={panelId} aria-live="polite" data-testid="pilot-ikigai-detail">
+          {zones.map(zone => <div key={zone.id} className={active === zone.id ? styles.chosenZone : undefined}>
+            <dt>{zone.title}</dt><dd>{zone.text}</dd>
+          </div>)}
+        </dl>
+      </div>
+    </div>
+  </section>;
+}
+
 function PilotRecording({ value, locale }: { value: NonNullable<Report["recording"]>; locale: UiLocale }) {
   const en = locale === "en";
-  const format = (number: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(number);
-  const readings = [
-    { label: en ? "Typical pause" : "Типичная пауза", value: value.medianPauseMs === undefined ? null : `${format(value.medianPauseMs / 1000)} ${en ? "s" : "с"}` },
-    { label: en ? "Pitch range" : "Интонационный диапазон", value: value.pitchRangeSemitones === undefined ? null : `${format(value.pitchRangeSemitones)} ${en ? "semitones" : "полутонов"}` },
-    { label: en ? "Volume variation" : "Перепад громкости", value: value.loudnessRangeDb === undefined ? null : `${format(value.loudnessRangeDb)} ${en ? "dB" : "дБ"}` }
-  ].filter(reading => reading.value !== null);
-  const practice = value.medianPauseMs !== undefined
-    ? (en ? "Read a short introduction again, pausing between the key points. Compare what is easier to follow." : "Повторите короткую самопрезентацию с паузами между ключевыми мыслями и сравните, какую версию легче воспринимать.")
-    : value.pitchRangeSemitones !== undefined
-      ? (en ? "Try emphasizing one keyword per sentence when re-recording an introduction, then compare both takes." : "Запишите самопрезентацию ещё раз, выделяя одно важное слово в каждом предложении. Сравните, где мысль понятнее.")
-      : (en ? "Keep the microphone at the same distance when you re-record, then check whether the key lines stay audible." : "При повторной записи держите микрофон на том же расстоянии и проверьте, одинаково ли слышны ключевые фразы.");
-  return <section className={styles.recording} aria-labelledby="pilot-recording">
+  const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
+  const pitch = value.pitchRangeSemitones;
+  const pitchUnit = en ? (pitch === 1 ? "semitone" : "semitones") :
+    ({ one: "полутон", few: "полутона", many: "полутонов", other: "полутона" })[new Intl.PluralRules("ru").select(pitch ?? 0) as "one" | "few" | "many" | "other"];
+  const items = [
+    value.speechRateWpm !== undefined && {
+      label: en ? "Speaking pace" : "Темп речи", value: `${format(value.speechRateWpm)} ${en ? "words/min" : "слов/мин"}`,
+      meaning: en ? "Recognized words per minute of the recording, including pauses." : "Распознанные слова за минуту записи, включая паузы.",
+      tip: en ? "Listen for any phrase that is hard to follow, then retell just that part more slowly." : "Послушайте, какую фразу трудно разобрать, и повторите только её медленнее."
+    },
+    value.medianPauseMs !== undefined && {
+      label: en ? "Typical pause" : "Типичная пауза", value: `${format(value.medianPauseMs / 1000)} ${en ? "s" : "с"}`,
+      meaning: en ? "The median length of detected pauses between stretches of speech." : "Половина пауз между фрагментами речи не длиннее этого значения.",
+      tip: en ? "Pause after the main point of your introduction; check whether it stands out on playback." : "Сделайте паузу после главной мысли и проверьте, лучше ли она выделяется на записи."
+    },
+    pitch !== undefined && {
+      label: en ? "Pitch range" : "Интонационный диапазон", value: `${format(pitch)} ${pitchUnit}`,
+      meaning: en ? "How far the pitch rises and falls across most of the voiced recording." : "Разница между низкими и высокими нотами голоса без редких крайних значений.",
+      tip: en ? "Emphasize one key word in a sentence and compare which version makes the point clearer." : "Выделите голосом одно ключевое слово и сравните, в какой версии мысль понятнее."
+    },
+    value.loudnessRangeDb !== undefined && {
+      label: en ? "Volume variation" : "Перепад громкости", value: `${format(value.loudnessRangeDb)} ${en ? "dB" : "дБ"}`,
+      meaning: en ? "The difference between quieter and louder speech in this recording, not an absolute volume." : "Разница между более тихими и громкими участками речи в этой записи.",
+      tip: en ? "Keep the microphone at the same distance and check whether key phrases are equally easy to hear." : "Держите микрофон на одном расстоянии и проверьте, одинаково ли хорошо слышны ключевые фразы."
+    }
+  ];
+  return <section aria-labelledby="pilot-recording">
     <h3 id="pilot-recording">{en ? "How the recording sounds" : "Как звучит запись"}</h3>
-    <dl>{readings.map(reading => <div key={reading.label}><dt>{reading.label}</dt><dd>{reading.value}</dd></div>)}</dl>
-    <p>{practice}</p>
+    <PilotObservations items={items.filter(item => item !== false)} locale={locale} />
   </section>;
 }
 
@@ -169,17 +207,46 @@ function PilotPortrait({ value, locale }: { value: NonNullable<Report["portrait"
     : { even: "Лицо освещено равномерно", shadow: "Часть лица в тени", backlit: "Яркий свет находится за лицом" };
   const visibility = en ? { clear: "The face is clearly visible", partly_obscured: "Part of the face is obscured" }
     : { clear: "Лицо хорошо видно", partly_obscured: "Часть лица закрыта" };
-  const observations = [value.framing && framing[value.framing], value.lighting && lighting[value.lighting], value.visibility && visibility[value.visibility]].filter(item => item !== null);
-  const advice = value.visibility === "partly_obscured"
-    ? (en ? "For a profile photo, try a frame in which the whole face is visible." : "Для профиля попробуйте кадр, в котором лицо видно целиком.")
-    : value.lighting === "shadow" || value.lighting === "backlit"
-      ? (en ? "Try facing a soft light source and see whether the portrait reads more clearly at thumbnail size." : "Повернитесь к мягкому источнику света и сравните, насколько лучше читается лицо на миниатюре.")
-      : value.framing === "tight" || value.framing === "distant"
-        ? (en ? "Compare this with a head-and-shoulders crop at thumbnail size." : "Сравните этот снимок с кадром по плечи в размере миниатюры.")
-        : (en ? "If you use this portrait in a profile, check that it remains clear when cropped to a small square." : "Если используете фото в профиле, проверьте, хорошо ли читается лицо после обрезки до небольшого квадрата.");
-  return <section className={styles.portrait} aria-labelledby="pilot-portrait">
+  const items = [
+    value.framing && {
+      label: en ? "Framing" : "Крупность кадра", value: framing[value.framing],
+      ...(value.framing === "tight" || value.framing === "distant" ? {
+        meaning: en ? "A square crop may cut off more of the face or make it hard to see." : "При квадратной обрезке лицо может оказаться слишком мелким или частично выйти из кадра.",
+        tip: en ? "Compare with a head-and-shoulders crop at profile thumbnail size." : "Сравните с кадром по плечи в размере миниатюры профиля."
+      } : {})
+    },
+    value.lighting && {
+      label: en ? "Lighting" : "Освещение", value: lighting[value.lighting],
+      ...(value.lighting !== "even" ? {
+        meaning: en ? "The shadow can hide details when the photo is shown as a thumbnail." : "В тени детали лица могут потеряться, особенно на маленьком фото.",
+        tip: en ? "Face a soft light source and compare both shots at thumbnail size." : "Повернитесь к мягкому источнику света и сравните оба кадра на миниатюре."
+      } : {})
+    },
+    value.visibility && {
+      label: en ? "Visibility" : "Видимость лица", value: visibility[value.visibility],
+      ...(value.visibility === "partly_obscured" ? {
+        tip: en ? "For a profile, try a frame in which the whole face is visible." : "Для профиля попробуйте кадр, в котором лицо видно целиком."
+      } : {})
+    }
+  ];
+  return <section aria-labelledby="pilot-portrait">
     <h3 id="pilot-portrait">{en ? "How the face appears in the frame" : "Как лицо выглядит в кадре"}</h3>
-    <ul>{observations.map(item => <li key={item}>{item}</li>)}</ul>
-    <p>{advice}</p>
+    <PilotObservations items={items.filter(item => item !== null)} locale={locale} />
   </section>;
+}
+
+function PilotObservations({ items, locale }: {
+  items: Array<{ label: string; value: string; meaning?: string; tip?: string }>;
+  locale: UiLocale;
+}) {
+  return <dl className={styles.observations}>
+    {items.map(item => <div key={item.label}>
+      <dt>{item.label}</dt>
+      <dd>
+        <strong>{item.value}</strong>
+        {item.meaning && <p>{item.meaning}</p>}
+        {item.tip && <p><b>{locale === "en" ? "Try:" : "Попробуйте:"}</b> {item.tip}</p>}
+      </dd>
+    </div>)}
+  </dl>;
 }

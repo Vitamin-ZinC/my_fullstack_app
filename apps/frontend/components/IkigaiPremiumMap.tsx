@@ -5,7 +5,7 @@ import { uiText, getFormatLocale, useUiLocale } from "@/lib/locale";
 import { useState, type PointerEvent } from "react";
 import { useSiteText } from "@/lib/useSiteText";
 
-type ZoneId = "passion" | "mission" | "vocation" | "profession" | "ikigai";
+export type IkigaiZoneId = "passion" | "mission" | "vocation" | "profession" | "ikigai";
 
 export type IkigaiMapZone = {
   title: string;
@@ -18,10 +18,11 @@ type IkigaiPremiumMapProps = {
   freeMode?: boolean;
   landingMode?: boolean;
   showPanel?: boolean;
-  zoneOverrides?: Partial<Record<ZoneId, IkigaiMapZone>>;
+  zoneOverrides?: Partial<Record<IkigaiZoneId, IkigaiMapZone>>;
+  selection?: { zone: IkigaiZoneId; onChange: (zone: IkigaiZoneId) => void };
 };
 
-function zoneSubtitles(): Record<ZoneId, string> { return {
+function zoneSubtitles(): Record<IkigaiZoneId, string> { return {
   passion: uiText("Что нравится"),
   mission: uiText("Что нужно рынку"),
   profession: uiText("Что получается"),
@@ -34,12 +35,14 @@ export function IkigaiPremiumMap({
   freeMode = false,
   landingMode = false,
   showPanel = true,
-  zoneOverrides
+  zoneOverrides,
+  selection
 }: IkigaiPremiumMapProps) {
   useUiLocale();
   const text = useSiteText().ikigaiMap;
-  const [active, setActive] = useState<ZoneId>("ikigai");
-  const activeId = freeMode ? "profession" : active;
+  const [active, setActive] = useState<IkigaiZoneId>("ikigai");
+  const activeId = freeMode ? "profession" : selection?.zone ?? active;
+  const selectZone = selection?.onChange ?? setActive;
   const activeZone = zoneOverrides?.[activeId] ?? text.zones[activeId];
   const modeClass = freeMode ? "free-mode" : landingMode ? "landing-mode" : "premium-mode";
   const locked = allActive || freeMode || landingMode;
@@ -58,15 +61,15 @@ export function IkigaiPremiumMap({
     const y = ((event.clientY - rect.top) / rect.height) * 430;
     const isCenter = Math.pow((x - 200) / 76, 2) + Math.pow((y - 220) / 66, 2) <= 1;
     if (isCenter) {
-      setActive("ikigai");
+      selectZone("ikigai");
       return;
     }
 
     const nearest = sectors.reduce((best, sector) => {
       const distance = Math.hypot(x - sector.cx, y - sector.cy);
       return distance < best.distance ? { id: sector.id, distance } : best;
-    }, { id: "passion" as ZoneId, distance: Number.POSITIVE_INFINITY });
-    setActive(nearest.id);
+    }, { id: "passion" as IkigaiZoneId, distance: Number.POSITIVE_INFINITY });
+    selectZone(nearest.id);
   }
 
   return (
@@ -121,7 +124,8 @@ export function IkigaiPremiumMap({
               data-testid={`ikigai-hotspot-${zone}`}
               key={zone}
               type="button"
-              onClick={() => setActive(zone)}
+              tabIndex={selection ? -1 : undefined}
+              onClick={() => selectZone(zone)}
             />
           ))}
         </div>

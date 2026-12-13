@@ -75,13 +75,19 @@ function premiumFixture() {
 
 test("V4 keeps longer prose and publishes full detail for all five roles without changing stored V4 revision 3", () => {
   const value = premiumFixture();
+  value.final_insight = "If you can explain each decision in the sample and a reviewer can follow the same steps without your help, try a real brief. Otherwise, write down the hardest step, revise that part of the exercise, and ask the same reviewer to check what changed next week.";
+  value.weeks.forEach(week => { week.outcome += " Write down what you attempted, which constraints you could confirm, and the decision that the exercise supports. Keep the notes with the work sample so that another person can read them and repeat the exercise without asking you to explain each step."; });
   const parsed = parseAlmaJobDraft(value, evidence, "en", 4);
-  assert.equal(parsed.promptRevision, 4);
+  assert.equal(parsed.promptRevision, 5);
+  assert.equal(parsed.final_insight, value.final_insight);
+  assert.ok(parsed.career_action.length > 800);
   assert.equal(parsed.roles[4].why, value.roles[4].why);
   assert.equal(parsed.roles[4].firstCheck, value.roles[4].firstCheck);
   assert.equal(parsed.roleDetails?.[4].typicalTask, value.roleDetails[4].typicalTask);
   assert.deepEqual(parsed.roleDetails?.map(role => role.roleId), roleIds);
   assert.deepEqual(readAlmaJobReport(parsed, 4), parsed);
+  const firstFiveRoleRevision = { ...parseAlmaJobDraft(premiumFixture(), evidence, "en", 4), promptRevision: 4 };
+  assert.deepEqual(readAlmaJobReport(firstFiveRoleRevision, 4), firstFiveRoleRevision);
 
   const saved = { ...parseAlmaJobDraft(draft(), evidence, "en"), formatVersion: 4 as const };
   assert.deepEqual(readAlmaJobReport(saved, 4), saved);
@@ -120,6 +126,7 @@ test("pilot publishes exactly five canonical roles, four complete weeks, and onl
     { ...value, roles: [{ ...value.roles[0], roleId: "made-up", title: "Made up" }, ...value.roles.slice(1)] },
     { ...value, roles: [{ ...value.roles[0], why: "A 91 percent match." }, ...value.roles.slice(1)] },
     { ...value, weeks: value.weeks.slice(1) },
+    { ...value, final_insight: "Long conclusion. ".repeat(20) },
     { ...value, plan: { ...value.plan, roleId: roleIds[1] } },
     { ...value, roleDetails: [value.roleDetails[0], { ...value.roleDetails[1], roleId: roleIds[2] }] },
     { ...value, roleDetails: [{ ...value.roleDetails[0], tradeoff: undefined }, value.roleDetails[1]] },
@@ -254,7 +261,7 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   const premium = await generateOpenAiReport({ ...context, analysisId: "premium-fixture", reportFormatVersion: 4 });
   assert.ok(premium && "formatVersion" in premium.report);
   assert.equal(premium.report.formatVersion, 4);
-  assert.equal(premium.report.promptRevision, 4);
+  assert.equal(premium.report.promptRevision, 5);
   assert.deepEqual(premium.report.roleDetails?.map(role => role.roleId), roleIds);
   assert.deepEqual(calls.sort(), ["free", "portrait", "premium"]);
   assert.equal(premium.report.roles.length, 5);

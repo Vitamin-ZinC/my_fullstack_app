@@ -47,9 +47,25 @@ const coreDraft = z.strictObject({
 const draft = coreDraft.extend({ roleDetails: z.array(detail.extend({ tradeoff })).length(2), plan });
 const premiumRole = role.extend({ why: prose(), firstCheck: prose() });
 const premiumDetail = detail.extend({ typicalTask: prose(), gap: prose(), tradeoff: prose(), checkOutcome: prose() });
+const premiumNarrative = {
+  summary: prose(),
+  ikigai: z.strictObject({
+    interests: prose(), capabilities: prose(), value: prose(), income: prose(), intersection: prose()
+  }),
+  risks: z.array(z.strictObject({ risk: prose(), consequence: prose(), response: prose() })).min(2).max(3),
+  weeks: z.array(week.extend({
+    actions: z.array(week.shape.actions.element.extend({ task: prose() })).min(1).max(2),
+    reason: prose(),
+    outcome: prose()
+  })).length(4),
+  final_insight: prose()
+};
+const premiumPlan = plan.extend({ deliverable: prose() });
 const premiumDraft = draft.extend({
+  ...premiumNarrative,
   roles: z.array(premiumRole).length(5),
-  roleDetails: z.array(premiumDetail).length(5)
+  roleDetails: z.array(premiumDetail).length(5),
+  plan: premiumPlan
 });
 const portrait = z.strictObject({
   framing: z.enum(["head_and_shoulders", "tight", "distant"]).nullable(),
@@ -74,12 +90,15 @@ const stored = coreDraft.extend({
   career_action: z.string().min(1).max(800)
 });
 const premiumStored = stored.extend({
+  ...premiumNarrative,
   roles: z.array(premiumRole.extend({ title: z.string().min(2).max(120) })).length(5),
-  roleDetails: premiumDraft.shape.roleDetails
+  roleDetails: premiumDraft.shape.roleDetails,
+  plan: premiumPlan,
+  career_action: z.string().min(1)
 });
 
 export const almaJobPromptRevision = 3;
-export const premiumRoadmapPromptRevision = 4;
+export const premiumRoadmapPromptRevision = 5;
 export const almaJobJsonSchema = z.toJSONSchema(draft, { unrepresentable: "any" });
 export const premiumRoadmapJsonSchema = z.toJSONSchema(premiumDraft, { unrepresentable: "any" });
 export const almaJobPortraitJsonSchema = z.toJSONSchema(portrait);
@@ -133,7 +152,9 @@ export function buildAlmaJobMessages(locale: UiLocale, evidence: string[], versi
       "Keep a compact Ikigai map. interests: an activity the person actually enjoys; capabilities: a skill or experience they actually reported; value: a concrete problem and audience to test; income: a plausible paid task to validate, not an earnings claim. For any unknown zone write one practical question, never a guess about the person. intersection: link the zones in one testable professional proposition, not a slogan or repeated summary.",
       "Set plan.roleId to the first role, and name one tangible deliverable. All four weeks, including validation, feedback and final application or keep/change decision, must work on that one role and deliverable, not switch occupations. Cover days 1–7, 8–14, 15–21 and 22–30 with one or two distinct timed actions, why now, and a tangible result with a done criterion.",
       "Use the final insight to state a simple decision rule for day 30, based on the completed work sample and observed feedback. Omit filler and do not repeat role descriptions, risks or the same disclaimer in different blocks."
-    ].join("\n"),
+    ].concat(version === PREMIUM_ROADMAP_VERSION
+      ? ["Use one short sentence for each practical recommendation and the final decision rule. Keep other narrative fields concise and preserve complete thoughts. Quote excerpts must be no more than 145 characters."]
+      : []).join("\n"),
     userContent: JSON.stringify({ statements: evidence, occupationCatalog: marketOccupationChoices() })
   };
 }

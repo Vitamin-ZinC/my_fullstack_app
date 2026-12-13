@@ -59,6 +59,7 @@ function fixture(dense = false) {
 for (const dense of [false, true]) {
   test(`Alma Job report fits mobile and exports a complete PDF (${dense ? "dense" : "standard"})`, async ({ page }, info) => {
     const report = fixture(dense);
+    if (dense) report.formatVersion = 4;
     await page.route("**/api/**", route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -69,8 +70,10 @@ for (const dense of [false, true]) {
     });
     await page.setViewportSize({ width: 360, height: 900 });
     await page.goto(base + "/report/pilot-fixture/full?lang=ru");
-    const pilot = page.getByTestId("alma-job-report");
+    const pilot = page.getByTestId(dense ? "premium-roadmap-report" : "alma-job-report");
     await expect(pilot.getByRole("heading", { name: "Карьерный маршрут" })).toBeVisible();
+    if (dense) await expect(pilot).not.toContainText("ALMA JOB");
+    else await expect(pilot).toContainText("ALMA JOB");
     await expect(pilot.locator("#pilot-roles ~ ol > li")).toHaveCount(5);
     await expect(pilot.getByTestId("pilot-role-details")).toHaveCount(2);
     await expect(pilot.locator("#pilot-roles ~ ol > li:nth-child(n+3) [data-testid='pilot-role-details']")).toHaveCount(0);
@@ -143,15 +146,15 @@ test("saved V3 opens without post-release fields or fabricated observations", as
   await expect(page.getByRole("table").locator("tbody tr")).toHaveCount(4);
 });
 
-test("pilot preview and checkout describe the same report; premium does not render for an unpaid analysis", async ({ page }) => {
+test("V4 preview and checkout describe the same report; premium does not render for an unpaid analysis", async ({ page }) => {
   const headers = { "access-control-allow-origin": base, "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type,x-locale", "access-control-allow-methods": "GET,OPTIONS" };
   await page.route("**/api/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     if (path.endsWith("/report/full")) return route.fulfill({ status: 402, headers, json: { error: "Payment required" } });
-    const json = path.endsWith("/report/free") ? { reportFormatVersion: 3, reportFree: { profession: "Графический дизайнер", summary: "Первый шаг к портфолио." } }
-      : path.endsWith("/status") ? { status: "DONE", reportFormatVersion: 3 }
+    const json = path.endsWith("/report/free") ? { reportFormatVersion: 4, reportFree: { profession: "Графический дизайнер", summary: "Первый шаг к портфолио." } }
+      : path.endsWith("/status") ? { status: "DONE", reportFormatVersion: 4 }
       : path.endsWith("/payments/config") ? { priceLabel: "€5" } : {};
     return route.fulfill({ headers, json });
   });
@@ -162,5 +165,5 @@ test("pilot preview and checkout describe the same report; premium does not rend
   await expect(page.getByTestId("payment-page").getByText(benefit)).toBeVisible();
   await page.goto(base + "/report/pilot-fixture/full?lang=ru");
   await expect(page.locator('a[href="/pay/pilot-fixture"]')).toBeVisible();
-  await expect(page.getByTestId("alma-job-report")).toHaveCount(0);
+  await expect(page.getByTestId("premium-roadmap-report")).toHaveCount(0);
 });

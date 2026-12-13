@@ -1,9 +1,10 @@
-import { ALMA_JOB_PILOT_SETTING, ALMA_JOB_REPORT_VERSION, normalizePilotReferralCode, REPORT_FORMAT_SETTING, type ReportFormatVersion } from "@levelup/contracts";
+import { ALMA_JOB_PILOT_SETTING, ALMA_JOB_REPORT_VERSION, normalizePilotReferralCode, PREMIUM_ROADMAP_VERSION, REPORT_FORMAT_SETTING, type ReportFormatVersion } from "@levelup/contracts";
 import { prisma } from "../lib/prisma.js";
 import { verifyAdminSessionToken } from "../lib/auth.js";
 import { env } from "../env.js";
 
 export function selectReportFormat(mode: unknown, isAdmin: boolean): ReportFormatVersion {
+  if (mode === "premium") return PREMIUM_ROADMAP_VERSION;
   return mode === "career" || (mode === "preview" && isAdmin) ? 2 : 1;
 }
 

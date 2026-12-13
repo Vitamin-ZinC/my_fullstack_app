@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Printer } from "lucide-react";
 import { useId, useState } from "react";
-import type { AlmaJobReport as Report, UiLocale } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, type AlmaJobReport as Report, type UiLocale } from "@levelup/contracts";
 import { IkigaiPremiumMap, type IkigaiZoneId } from "@/components/IkigaiPremiumMap";
 import styles from "./AlmaJobReport.module.css";
 
@@ -17,6 +17,7 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
   report: Report; locale: UiLocale; navigatorHref: string; children?: React.ReactNode;
 }) {
   const en = locale === "en";
+  const pilot = report.formatVersion === ALMA_JOB_REPORT_VERSION;
   const labels = en
     ? { title: "Career roadmap", print: "Save PDF", path: "Your first direction", roles: "Five roles to explore", risks: "Key risks", plan: "30-day plan",
         reasoning: "Why now", action: "Actions", outcome: "Outcome", week: "Week", days: "Days", min: "min", check: "First check",
@@ -31,10 +32,10 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
   const mediaTitle = en ? "Voice and photo" : "Разбор голоса и фото";
   const showMedia = report.promptRevision >= 2 || Boolean(report.recording || report.portrait);
 
-  return <article className={styles.report} data-testid="alma-job-report">
+  return <article className={styles.report} data-testid={pilot ? "alma-job-report" : "premium-roadmap-report"}>
     <header className={styles.header}>
       <div className={styles.top}>
-        <p className={styles.brand}>ORKEN.LIFE <span /> ALMA JOB</p>
+        <p className={styles.brand}>ORKEN.LIFE <span /> {pilot ? "ALMA JOB" : en ? "PREMIUM REPORT" : "ПОЛНЫЙ ОТЧЁТ"}</p>
         <button type="button" className={styles.printButton} data-testid="save-report-pdf-button" onClick={() => requestAnimationFrame(() => window.print())}>
           <Printer size={16} aria-hidden="true" /> {labels.print}
         </button>

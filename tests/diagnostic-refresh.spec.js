@@ -4,15 +4,36 @@ const cors = { 'access-control-allow-origin': base, 'access-control-allow-creden
 const freeReport = { profession: 'Research lead', summary: 'You described research projects and explaining complex ideas to others.', key_insight: 'Try a short research brief and ask one colleague for feedback on clarity.', ikigai_scores: { love: 70, good_at: 75, world_needs: 65, paid_for: 60 }, paid_report_teaser: 'SENTINEL duplicate five roles', paid_report_preview: ['SENTINEL duplicate five roles', 'SENTINEL duplicate five roles', 'SENTINEL duplicate five roles', '30-day plan'] };
 const diagnosticValue = 'Your result: Clear presentation. What it means: Useful for explaining an idea. Recommendation: Test a short work presentation and ask for feedback.';
 const fullReport = { ...freeReport, voice_analysis: { pace: diagnosticValue }, face_analysis: { communication: diagnosticValue }, top_roles: Array.from({ length: 5 }, (_, i) => ({ name: `Research direction ${i + 1}`, match: 85 - i * 5, why: 'Explore this practical direction through a small work experiment.', strengths: 'Explaining complex information.', risks: 'Validate the context before committing.', voiceEvidence: diagnosticValue, faceEvidence: diagnosticValue })), ikigai_zones: Object.fromEntries(['passion', 'mission', 'profession', 'vocation', 'ikigai'].map(id => [id, { title: id, insight: 'Your story connects research with practical explanations.', recommendation: 'Test one short project.' }])), career_action: 'Week 1: prepare a brief. Week 2: gather feedback. Week 3: test a second task. Week 4: review the outcome.', final_insight: 'Compare your experience with feedback from the practical experiments.' };
-async function mockReports(page, { priceFails = false, acoustics, careerPath, fullOverrides = {} } = {}) {
+async function mockReports(page, { priceFails = false, bundleEnabled = false, acoustics, careerPath, fullOverrides = {} } = {}) {
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
-    if (path.endsWith('/payments/config')) return route.fulfill({ status: priceFails ? 503 : 200, headers: cors, json: priceFails ? { error: 'Unavailable' } : { priceLabel: '$7' } });
+    if (path.endsWith('/payments/config')) return route.fulfill({ status: priceFails ? 503 : 200, headers: cors, json: priceFails ? { error: 'Unavailable' } : { priceLabel: '$7', starterBundle: { enabled: bundleEnabled, nameRu: 'Пакет ORKEN', nameEn: 'ORKEN bundle', eurLabel: '€12', navigatorMonths: 3, repeatDiagnostics: 1 } } });
     const body = path.endsWith('/report/free') ? { reportFree: freeReport } : path.endsWith('/report/full') ? { reportFull: { ...fullReport, ...fullOverrides, ...(acoustics ? { audio_analysis: acoustics } : {}), ...(careerPath ? { career_path: careerPath } : {}) } } : path.endsWith('/habits/config') ? { trialDays: 14, priceLabel: '$8' } : { locale: 'ru', value: null, enabled: false };
     return route.fulfill({ json: body, headers: cors });
   });
 }
+
+test('free report groups both paid offers before the Ikigai map', async ({ page }, info) => {
+  await mockReports(page, { bundleEnabled: true });
+  for (const lang of ['ru', 'en']) {
+    await page.goto(base + '/report/offer-review/free?lang=' + lang);
+    const offers = page.getByTestId('free-report-offers');
+    const report = offers.getByTestId('open-pro-report-link');
+    const bundle = offers.getByTestId('bundle-offer');
+    await expect(report).toHaveAttribute('href', '/pay/offer-review');
+    await expect(report).toContainText('$7');
+    await expect(bundle).toContainText(lang === 'en' ? 'Full diagnostic report' : 'Полный отчёт по диагностике');
+    await expect(bundle.getByRole('link')).toHaveAttribute('href', '/pay/offer-review?offer=bundle');
+    await expect(bundle.getByRole('link')).toContainText('€12');
+    for (const width of [360, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect((await offers.boundingBox()).y).toBeLessThan((await page.getByTestId('free-report-map').boundingBox()).y);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (lang === 'ru') await page.screenshot({ path: info.outputPath(`offers-${width}.png`), fullPage: true });
+    }
+  }
+});
 
 test('public premium report presents eight practical actions and market roles without fit percentages', async ({ page }) => {
   const ids = ['13-1111.00', '13-1161.00', '15-2051.01', '43-4051.00', '27-1024.00'];
@@ -98,6 +119,7 @@ test('free and full reports retain personal content, show one premium promise an
     await expect(page.getByTestId('free-report-page')).toContainText(freeReport.profession);
     await expect(page.getByTestId('premium-benefits').locator('li')).toHaveCount(5);
     await expect(page.getByTestId('open-pro-report-link')).toContainText('$7');
+    await expect(page.getByTestId('bundle-offer')).toHaveCount(0);
     await expect(page.getByTestId('free-report-page')).not.toContainText('SENTINEL');
     await expect(page.getByTestId('ikigai-zone-panel')).toHaveCount(0);
     for (const width of [360, 768, 1024, 1440, 1920]) {

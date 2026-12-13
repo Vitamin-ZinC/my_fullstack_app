@@ -860,7 +860,17 @@ svg {
 .free-report-layout .free-report-map-card h2 { font-size: 20px; }
 .free-report-layout .free-report-map-card p { max-width: 72ch; }
 .free-report-layout .free-status-card { align-self: start; }
-.free-report-layout .free-upgrade-card { grid-column: 1 / -1; }
+.free-report-layout > * { min-width: 0; }
+.free-report-content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 24px; }
+.free-report-offers { border-block: 1px solid #253e49; padding-block: 18px; }
+.free-report-offers h2 { font-size: 22px; }
+.free-report-offers h3 { font-size: 17px; }
+.free-report-offers > p { margin-block: 8px 14px; }
+.free-report-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.free-report-option { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: start; padding: 14px; border: 1px solid #294553; border-radius: 8px; background: #10191e; }
+.free-report-option h3, .free-report-option p { margin: 0; overflow-wrap: anywhere; }
+.free-report-option .button { margin-top: auto; width: 100%; min-height: 44px; height: auto; text-align: center; white-space: normal; }
+.free-report-offers .premium-benefits { margin-block: 9px 0; gap: 8px; }
 .premium-benefits { list-style: none; padding: 0; margin: 20px 0 28px; display: grid; gap: 16px; }
 .premium-benefits li { display: flex; align-items: start; gap: 12px; line-height: 1.6; color: #d3e4ef; }
 .premium-benefits svg { color: #45e5b4; flex: 0 0 18px; margin-top: 3px; }
@@ -871,10 +881,10 @@ svg {
   .diagnostic-shell .report-map-section .ikigai-map-stage { max-width: 560px; justify-self: center; }
 }
 @media(min-width: 1000px) {
-  .free-report-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .free-report-layout .free-report-map-card { grid-column: 1; grid-row: 2 / span 2; }
-  .free-report-layout .free-status-card { grid-column: 2; grid-row: 2; }
-  .free-report-layout .free-upgrade-card { grid-column: 2; grid-row: 3; }
+  .free-report-content { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "status offers" "map offers"; grid-template-rows: auto 1fr; }
+  .free-report-content .free-status-card { grid-area: status; }
+  .free-report-content .free-report-map-card { grid-area: map; }
+  .free-report-content .free-report-offers { grid-area: offers; }
 }
 .diagnostic-start-header { display: grid; grid-template-columns: minmax(0, 1fr) 160px; align-items: center; gap: 24px; }
 .diagnostic-start-header h1 { font-size: 32px; line-height: 1.35; }

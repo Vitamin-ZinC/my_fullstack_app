@@ -23,7 +23,7 @@ import { normalizeFreeReportValue, readPremiumReport } from "../services/aiRepor
 import { publicReportFailureMessage, resolveAnalysisProgress } from "../services/analysisProgress.js";
 import { sendReportEmail } from "../services/email.js";
 import { buildFallbackFreeReport, buildFallbackReport } from "../services/report.js";
-import { ALMA_JOB_REPORT_VERSION, normalizeUiLocale } from "@levelup/contracts";
+import { isCareerRoadmapVersion, normalizeUiLocale } from "@levelup/contracts";
 import { recordTrafficConversion, recordTrafficReportPaid } from "../services/webTraffic.js";
 import { handleReferralSignup } from "../services/partnerCore.js";
 import { resolveNewReportFormat } from "../services/reportFormat.js";
@@ -490,7 +490,7 @@ export async function analysisRoutes(app: FastifyInstance) {
     if (!admin) return;
     const params = z.object({ id: z.string() }).parse(request.params);
     const analysis = await prisma.analysis.findUniqueOrThrow({ where: { id: params.id } });
-    if (analysis.reportFormatVersion === 2 || analysis.reportFormatVersion === ALMA_JOB_REPORT_VERSION) {
+    if (analysis.reportFormatVersion === 2 || isCareerRoadmapVersion(analysis.reportFormatVersion)) {
       return reply.code(409).send({ error: "This format requires real report generation" });
     }
     const answers = ikigaiAnswersSchema.parse(analysis.ikigaiAnswers ?? {

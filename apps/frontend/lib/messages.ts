@@ -1119,6 +1119,27 @@ export const defaultSiteText: Record<Locale, SiteText> = {
   en: localizeStaticText(ruSiteText, "en")
 };
 
+export const freeReportOffers = {
+  ru: {
+    title: "Что делать дальше",
+    intro: "Неясно, куда двигаться? Полный отчёт поможет сравнить роли и выбрать первые шаги на 30 дней.",
+    reportOnly: "Только полный отчёт",
+    chooseReport: "Выбрать полный отчёт",
+    chooseBundle: "Выбрать пакет",
+    paymentNote: "Разовая оплата, без автопродления.",
+    details: "Что входит в полный отчёт"
+  },
+  en: {
+    title: "What to do next",
+    intro: "Unsure what to do next? The full report helps you compare roles and choose your first steps for the next 30 days.",
+    reportOnly: "Full report only",
+    chooseReport: "Choose the full report",
+    chooseBundle: "Choose the bundle",
+    paymentNote: "One-time payment. No automatic renewal.",
+    details: "What's in the full report"
+  }
+};
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

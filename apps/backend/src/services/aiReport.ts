@@ -1,4 +1,4 @@
-import { ALMA_JOB_REPORT_VERSION, normalizeUiLocale, translateSystemText, type UiLocale, type IkigaiAnswers, type PremiumReport, type ReportFree, type ReportFull, type ReportTier } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, isCareerRoadmapVersion, normalizeUiLocale, translateSystemText, type UiLocale, type IkigaiAnswers, type PremiumReport, type ReportFree, type ReportFull, type ReportTier } from "@levelup/contracts";
 import type { MediaAsset } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import type {
@@ -601,10 +601,12 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
     parseReport: content => normalizeFreeReportValue(parseCompletionJson(content), locale,
       [context.answers.love, context.answers.good_at, context.answers.paid_for, context.answers.world_needs].some(values => values.some(value => value.trim())))
   }));
-  if (context.reportFormatVersion === ALMA_JOB_REPORT_VERSION) {
+  const roadmapVersion = context.reportFormatVersion;
+  if (isCareerRoadmapVersion(roadmapVersion)) {
     try {
       const evidence = careerEvidence(transcript, context.answers);
-      const messages = buildAlmaJobMessages(locale, evidence);
+      const messages = buildAlmaJobMessages(locale, evidence, roadmapVersion);
+      const isPilot = roadmapVersion === ALMA_JOB_REPORT_VERSION;
       const [free, pilot, portrait] = await Promise.allSettled([
         runFree(),
         runPart("Карьерный отчёт готов...", "Career report completed...", () => requestReportCompletion({
@@ -614,8 +616,8 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
           completionAttemptNonce: context.completionAttemptNonce,
           tier: "FULL",
           promptVersion: almaJobPromptRevision
-        }, false, "full_alma_job_v3", "orken_alma_job_v3", almaJobJsonSchema, useCompatibleAsync, 6000,
-        content => parseAlmaJobDraft(parseCompletionJson(content), evidence, locale))),
+        }, false, isPilot ? "full_alma_job_v3" : "full_premium_v4", isPilot ? "orken_alma_job_v3" : "orken_premium_v4", almaJobJsonSchema, useCompatibleAsync, 6000,
+        content => parseAlmaJobDraft(parseCompletionJson(content), evidence, locale, roadmapVersion))),
         analyzeAlmaJobPhoto(photoInput)
       ]);
       if (free.status === "rejected") throw free.reason;
@@ -1058,7 +1060,8 @@ export function normalizeFullReportValue(value: unknown, locale: UiLocale = "ru"
 }
 
 export function readPremiumReport(value: unknown, locale: UiLocale, version: number): PremiumReport | null {
-  if (version === ALMA_JOB_REPORT_VERSION) return readAlmaJobReport(value);
+  if (isCareerRoadmapVersion(version)) return readAlmaJobReport(value, version);
+  if (isRecord(value) && isCareerRoadmapVersion(value.formatVersion)) return null;
   const report = normalizeFullReportValue(value, locale);
   return version === 2 && !report.career_path ? null : report;
 }

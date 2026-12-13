@@ -4,6 +4,19 @@ V3 is pinned on creation through the existing `Analysis.reportFormatVersion`. It
 has its own generator, payload and web/print view. No migration or backfill is
 needed. Report access still uses the normal ownership and payment checks.
 
+## Regular Premium (V4)
+
+The regular ORKEN report uses the same validated career roadmap with ORKEN
+branding and a separate pinned format, V4. It includes five roles from the
+catalog with reasons and practical checks, two or three risks, and a four-week
+table. No fit percentages, automatic trial, new prices or payment changes.
+
+Deploy all services first, then select **V4: ORKEN Premium** in Report format
+(`report_format_mode=premium`). This setting affects only new analyses.
+Do not rewrite existing records. V1/V2 and the V3 admin/pilot paths still work.
+To stop issuing V4 while keeping existing V4 results accessible, select the
+previous setting without downgrading the running reader.
+
 ## Enable or preview
 
 1. Deploy the contracts, backend, worker and frontend together. Leave

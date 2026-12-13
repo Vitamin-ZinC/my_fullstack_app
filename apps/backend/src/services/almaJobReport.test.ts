@@ -151,6 +151,14 @@ test("V3: a matching campaign or verified admin is required, and V1/V2 remain av
   settings.set(ALMA_JOB_PILOT_SETTING, "");
   settings.set(REPORT_FORMAT_SETTING, "career");
   assert.equal(await resolveNewReportFormat(undefined, { referralCode: "ALMA-JOB" }), 2);
+  settings.set(REPORT_FORMAT_SETTING, "premium");
+  assert.equal(await resolveNewReportFormat(undefined), 4);
+  assert.equal(await resolveNewReportFormat("invalid", { preview: "alma-job" }), 4);
+  assert.equal(await resolveNewReportFormat(token, { preview: "alma-job" }), 3);
+  settings.set(ALMA_JOB_PILOT_SETTING, "ALMA-JOB");
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: "alma-job" }), 3);
+  env.ALMA_JOB_PUBLIC_PILOT_ENABLED = false;
+  assert.equal(await resolveNewReportFormat(undefined, { referralCode: "alma-job" }), 4);
 });
 
 test("V3 isolates portrait evidence from career generation and tolerates a failed observation", async t => {
@@ -167,16 +175,17 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
     assert.equal(new URL(request.url).hostname, "gateway.example.invalid");
     const body = await request.json() as { messages: unknown; model: string };
     const content = JSON.stringify(body.messages);
-    const kind = content.includes("orken_alma_job_v3") ? "pilot" : content.includes("ikigai_free_report") ? "free"
+    const kind = content.includes("orken_premium_v4") ? "premium" : content.includes("orken_alma_job_v3") ? "pilot" : content.includes("ikigai_free_report") ? "free"
       : content.includes("Assess only visible presentation") ? "portrait" : "legacy";
     calls.push(kind);
-    if (kind === "pilot") assert.doesNotMatch(content, /image_url|data:image/);
+    if (kind === "pilot" || kind === "premium") assert.doesNotMatch(content, /image_url|data:image/);
+    if (kind === "premium") assert.match(content, /ORKEN Premium/);
     if (kind === "portrait") {
       assert.match(content, /data:image\/jpeg;base64,/);
       assert.ok(!content.includes(evidence[0]));
       if (rejectPortrait) return Response.json({ error: "Synthetic provider failure" }, { status: 500 });
     }
-    const payload = kind === "pilot" ? draft() : kind === "portrait" ? { framing: "tight", lighting: "shadow", visibility: "clear" }
+    const payload = kind === "pilot" || kind === "premium" ? draft() : kind === "portrait" ? { framing: "tight", lighting: "shadow", visibility: "clear" }
       : buildFallbackFreeReport(buildFallbackReport(answers, "en"), "en");
     return Response.json({ id: "synthetic", object: "chat.completion", created: 1, model: body.model,
       choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: "stop" }] });
@@ -201,4 +210,17 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   assert.ok(partial && "formatVersion" in partial.report);
   assert.equal(partial.report.portrait, undefined);
   assert.equal(partial.report.roles.length, 5);
+  calls.length = 0;
+  const premium = await generateOpenAiReport({ ...context, analysisId: "premium-fixture", reportFormatVersion: 4 });
+  assert.ok(premium && "formatVersion" in premium.report);
+  assert.equal(premium.report.formatVersion, 4);
+  assert.deepEqual(calls.sort(), ["free", "portrait", "premium"]);
+  assert.equal(premium.report.roles.length, 5);
+  assert.ok(premium.report.roles.every(role => role.why && role.firstCheck));
+  assert.equal(premium.report.risks.length, 2);
+  assert.equal(premium.report.weeks.length, 4);
+  assert.deepEqual(readPremiumReport(premium.report, "en", 4), premium.report);
+  assert.equal(readPremiumReport(premium.report, "en", 3), null);
+  assert.equal(readPremiumReport(generated.report, "en", 4), null);
+  assert.equal(readPremiumReport(premium.report, "en", 1), null);
 });

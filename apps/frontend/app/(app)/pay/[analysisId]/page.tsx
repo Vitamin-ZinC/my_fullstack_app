@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { api, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
 import { bundleBenefits, bundleOfferQuery } from "@/lib/bundleOffer";
-import { ALMA_JOB_REPORT_VERSION, type PaymentConfigResponse, type StarterBundleAccess } from "@levelup/contracts";
+import { isCareerRoadmapVersion, type PaymentConfigResponse, type StarterBundleAccess } from "@levelup/contracts";
 import { almaJobBenefits } from "@/components/AlmaJobReport";
 
 export default function PayPage() {
@@ -29,7 +29,7 @@ export default function PayPage() {
   const [bundleAccess, setBundleAccess] = useState<StarterBundleAccess | null>(null);
   const [currency, setCurrency] = useState<"eur" | "rub">("eur");
   const [pendingOrder, setPendingOrder] = useState<Awaited<ReturnType<typeof api.getPaymentOrder>>["order"]>(null);
-  const [pilotReport, setPilotReport] = useState(false);
+  const [roadmapReport, setRoadmapReport] = useState(false);
   const bundle = config?.starterBundle;
   const priceLabel = config?.priceLabel;
   const payPath = `/pay/${analysisId}`;
@@ -55,9 +55,9 @@ export default function PayPage() {
 
   useEffect(() => {
     let active = true;
-    setPilotReport(false);
+    setRoadmapReport(false);
     api.getStatus(analysisId).then(status => {
-      if (active) setPilotReport(status.reportFormatVersion === ALMA_JOB_REPORT_VERSION);
+      if (active) setRoadmapReport(isCareerRoadmapVersion(status.reportFormatVersion));
     }).catch(() => undefined);
     return () => { active = false; };
   }, [analysisId]);
@@ -114,7 +114,7 @@ export default function PayPage() {
             </div>
             <div className="compare-col premium">
               <h3 className="cyan">Premium</h3>
-              {(pilotReport ? almaJobBenefits(locale) : siteText.report.free.premiumBenefits).map((item) => <div key={item}>{item}</div>)}
+              {(roadmapReport ? almaJobBenefits(locale) : siteText.report.free.premiumBenefits).map((item) => <div key={item}>{item}</div>)}
             </div>
           </div>
         </div>

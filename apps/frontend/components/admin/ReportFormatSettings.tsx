@@ -19,8 +19,8 @@ export function ReportFormatSettings({ settings, onSaved }: { settings: AppSetti
   const pilotCode = (pilotDraft ?? activePilotCode).trim();
   const mode = selected ?? active;
   const labels = en
-    ? { classic: "V1: Classic", preview: "V2: Admin preview", career: "V2: All new diagnostics" }
-    : { classic: "V1: Классический", preview: "V2: Тест для администратора", career: "V2: Для всех новых диагностик" };
+    ? { classic: "V1: Classic", preview: "V2: Admin preview", career: "V2: All new diagnostics", premium: "V4: ORKEN Premium" }
+    : { classic: "V1: Классический", preview: "V2: Тест для администратора", career: "V2: Для всех новых диагностик", premium: "V4: Премиум ORKEN" };
 
   return <section className="card stack admin-section-card">
     <h2>{en ? "Report format" : "Формат отчёта"}</h2>

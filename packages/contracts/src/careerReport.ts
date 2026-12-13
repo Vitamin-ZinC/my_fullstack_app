@@ -2,9 +2,15 @@ export const REPORT_FORMAT_SETTING = "report_format_mode";
 export const CAREER_PREVIEW_KEY = "orken_career_report_preview";
 export const ALMA_JOB_PILOT_SETTING = "report_alma_job_referral_code";
 export const ALMA_JOB_REPORT_VERSION = 3;
-export const REPORT_FORMAT_MODES = ["classic", "preview", "career"] as const;
+export const PREMIUM_ROADMAP_VERSION = 4;
+export const REPORT_FORMAT_MODES = ["classic", "preview", "career", "premium"] as const;
 export type ReportFormatMode = (typeof REPORT_FORMAT_MODES)[number];
-export type ReportFormatVersion = 1 | 2 | typeof ALMA_JOB_REPORT_VERSION;
+export type CareerRoadmapVersion = typeof ALMA_JOB_REPORT_VERSION | typeof PREMIUM_ROADMAP_VERSION;
+export type ReportFormatVersion = 1 | 2 | CareerRoadmapVersion;
+
+export function isCareerRoadmapVersion(version: unknown): version is CareerRoadmapVersion {
+  return version === ALMA_JOB_REPORT_VERSION || version === PREMIUM_ROADMAP_VERSION;
+}
 
 export function normalizePilotReferralCode(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -13,7 +19,7 @@ export function normalizePilotReferralCode(value: unknown): string | undefined {
 }
 
 export type AlmaJobReport = {
-  formatVersion: typeof ALMA_JOB_REPORT_VERSION;
+  formatVersion: CareerRoadmapVersion;
   promptRevision: number;
   occupationLocale: "ru" | "en";
   profession: string;

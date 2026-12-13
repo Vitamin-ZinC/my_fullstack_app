@@ -42,11 +42,18 @@ function fixture(dense = false) {
     final_insight: "Продолжайте с дизайном, если вам понравилось дорабатывать решение по обратной связи, а кейс отвечает минимум двум требованиям вакансии."
   };
   if (dense) {
+    report.formatVersion = 4;
+    report.promptRevision = 4;
     report.recording.loudnessRangeDb = 4.7;
-    report.roles.slice(0, 2).forEach(role => {
+    report.roles.forEach(role => {
       role.why += " Сравните условия работы в разных организациях.";
       role.firstCheck += " Запишите результат и одну вещь для доработки.";
     });
+    report.roleDetails.push(
+      { roleId: "15-2051.01", typicalTask: "Объяснить менеджеру резкий спад продаж по данным за неделю.", gap: "Проверьте, нравится ли вам искать расхождения в исходных данных.", tradeoff: "Неполные данные могут привести к ложному выводу о причинах спада.", checkOutcome: "Из графика понятно, в каком сегменте начался спад." },
+      { roleId: "13-1082.00", typicalTask: "Согласовать общий план открытия с площадкой и подрядчиками.", gap: "Проверьте, готовы ли вы согласовывать задачи, у которых разные владельцы.", tradeoff: "Задержка со стороны площадки может сорвать сроки следующих этапов.", checkOutcome: "У каждого этапа есть срок, ответственный и зависимость от предыдущих работ." },
+      { roleId: "13-1023.00", typicalTask: "Подобрать поставщика для магазина с учётом условий доставки и возврата.", gap: "Проверьте, интересно ли вам выяснять скрытые издержки и обсуждать условия.", tradeoff: "Низкая цена может обернуться дорогим возвратом или простоем без запасов.", checkOutcome: "По таблице понятно, какое предложение выгоднее с учётом доставки и возврата." }
+    );
     report.risks.push({ risk: "Слишком широкий поиск", consequence: "Будет трудно сравнить результаты разных проб.", response: "Сначала завершите один кейс, затем сравните результат с другой ролью." });
     report.weeks.forEach((week, index) => {
       week.actions.push({ task: ["Отметьте требования, которые пока не можете показать.", "Зафиксируйте логику выбранного варианта.", "Запишите правку, которая повлияла на результат.", "Сверьте кейс с требованиями выбранной вакансии."][index], minutes: 15 });
@@ -57,9 +64,8 @@ function fixture(dense = false) {
 }
 
 for (const dense of [false, true]) {
-  test(`Alma Job report fits mobile and exports a complete PDF (${dense ? "dense" : "standard"})`, async ({ page }, info) => {
+  test(`Career roadmap fits mobile and exports a complete PDF (${dense ? "V4, five detailed roles" : "V3"})`, async ({ page }, info) => {
     const report = fixture(dense);
-    if (dense) report.formatVersion = 4;
     await page.route("**/api/**", route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -75,8 +81,8 @@ for (const dense of [false, true]) {
     if (dense) await expect(pilot).not.toContainText("ALMA JOB");
     else await expect(pilot).toContainText("ALMA JOB");
     await expect(pilot.locator("#pilot-roles ~ ol > li")).toHaveCount(5);
-    await expect(pilot.getByTestId("pilot-role-details")).toHaveCount(2);
-    await expect(pilot.locator("#pilot-roles ~ ol > li:nth-child(n+3) [data-testid='pilot-role-details']")).toHaveCount(0);
+    await expect(pilot.getByTestId("pilot-role-details")).toHaveCount(dense ? 5 : 2);
+    await expect(pilot.locator("#pilot-roles ~ ol > li:nth-child(n+3) [data-testid='pilot-role-details']")).toHaveCount(dense ? 3 : 0);
     await expect(pilot.getByRole("heading", { name: "Ваша карта Икигай" })).toBeVisible();
     const zones = pilot.getByRole("group", { name: "Зоны Икигай" });
     const details = pilot.getByTestId("pilot-ikigai-detail");
@@ -94,7 +100,7 @@ for (const dense of [false, true]) {
     await expect(pilot.getByText("124 слов/мин", { exact: true })).toBeVisible();
     await expect(pilot.getByText("0,65 с", { exact: true })).toBeVisible();
     await expect(pilot.getByText("Перепад громкости", { exact: true })).toHaveCount(dense ? 1 : 0);
-    await expect(pilot.getByText("Практический риск", { exact: true })).toHaveCount(2);
+    await expect(pilot.getByText("Практический риск", { exact: true })).toHaveCount(dense ? 5 : 2);
     await expect(pilot.getByText("Почему стоит проверить", { exact: true })).toHaveCount(4);
     await expect(pilot.getByTestId("pilot-plan-focus")).toContainText("Графический дизайнер");
     const sectionIds = await pilot.locator("section > h2").evaluateAll(nodes => nodes.map(node => node.id));
@@ -127,7 +133,7 @@ for (const dense of [false, true]) {
       preferCSSPageSize: true, printBackground: true });
     const pageCount = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length;
     expect(pageCount).toBeGreaterThanOrEqual(2);
-    expect(pageCount).toBeLessThanOrEqual(3);
+    expect(pageCount).toBeLessThanOrEqual(dense ? 4 : 3);
   });
 }
 

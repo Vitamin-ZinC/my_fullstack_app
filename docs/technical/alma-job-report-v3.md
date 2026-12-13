@@ -9,7 +9,11 @@ needed. Report access still uses the normal ownership and payment checks.
 The regular ORKEN report uses the same validated career roadmap with ORKEN
 branding and a separate pinned format, V4. It includes five roles from the
 catalog with reasons and practical checks, two or three risks, and a four-week
-table. No fit percentages, automatic trial, new prices or payment changes.
+table. Prompt revision 4 gives all five roles a typical task, a question to
+verify, a practical risk and an observable outcome. Suggested lengths guide
+the model but do not invalidate or truncate role descriptions. Saved V4
+revision 3 reports retain their original two detailed roles. No fit
+percentages, automatic trial, new prices or payment changes.
 
 Deploy all services first, then select **V4: ORKEN Premium** in Report format
 (`report_format_mode=premium`). This setting affects only new analyses.

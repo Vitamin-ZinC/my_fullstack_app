@@ -55,6 +55,46 @@ function draft() {
   };
 }
 
+function premiumFixture() {
+  const value = draft();
+  for (const [index, role] of value.roles.entries()) {
+    role.why += " Look for an equivalent assignment in a vacancy and compare what the team expects to see. Ask a practitioner how that requirement shows up during a normal week.";
+    role.firstCheck += " Use a public example for the exercise and ask a reviewer to point out the clearest decision it supports.";
+    if (index >= 2) value.roleDetails.push({
+      roleId: role.roleId,
+      typicalTask: `Deliver the output required for sample ${index + 1} and explain the choice to the team.`,
+      gap: `Check whether you can reproduce the process for sample ${index + 1} without help.`,
+      tradeoff: `If the inputs for sample ${index + 1} arrive late, there may not be time to verify the result before the deadline.`,
+      checkOutcome: `A reviewer can identify the decision supported by sample ${index + 1}.`
+    });
+  }
+  value.roles[4].why += " Keep a note of anything the exercise does not cover so that you can check it separately.";
+  value.roleDetails[4].typicalTask += " Add a short note explaining the alternatives considered and the effect that a different choice would have on the delivery date.";
+  return value;
+}
+
+test("V4 keeps longer prose and publishes full detail for all five roles without changing stored V4 revision 3", () => {
+  const value = premiumFixture();
+  const parsed = parseAlmaJobDraft(value, evidence, "en", 4);
+  assert.equal(parsed.promptRevision, 4);
+  assert.equal(parsed.roles[4].why, value.roles[4].why);
+  assert.equal(parsed.roles[4].firstCheck, value.roles[4].firstCheck);
+  assert.equal(parsed.roleDetails?.[4].typicalTask, value.roleDetails[4].typicalTask);
+  assert.deepEqual(parsed.roleDetails?.map(role => role.roleId), roleIds);
+  assert.deepEqual(readAlmaJobReport(parsed, 4), parsed);
+
+  const saved = { ...parseAlmaJobDraft(draft(), evidence, "en"), formatVersion: 4 as const };
+  assert.deepEqual(readAlmaJobReport(saved, 4), saved);
+  assert.equal(readAlmaJobReport({ ...saved, promptRevision: 4 }, 4), null);
+  assert.throws(() => parseAlmaJobDraft({ ...value, roleDetails: value.roleDetails.slice(0, 2) }, evidence, "en", 4));
+  assert.throws(() => parseAlmaJobDraft({ ...value, roleDetails: [...value.roleDetails].reverse() }, evidence, "en", 4));
+  for (const bad of [
+    { ...value.roles[4], quote: "Not present in the input" },
+    { ...value.roles[4], why: value.roles[4].why + " It is a 99 percent match." },
+    { ...value.roles[4], why: value.roles[0].why },
+  ]) assert.throws(() => parseAlmaJobDraft({ ...value, roles: [...value.roles.slice(0, 4), bad] }, evidence, "en", 4));
+});
+
 test("pilot publishes exactly five canonical roles, four complete weeks, and only supported quotes", () => {
   const parsed = parseAlmaJobDraft(draft(), evidence, "en");
   assert.equal(parsed.formatVersion, 3);
@@ -185,7 +225,7 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
       assert.ok(!content.includes(evidence[0]));
       if (rejectPortrait) return Response.json({ error: "Synthetic provider failure" }, { status: 500 });
     }
-    const payload = kind === "pilot" || kind === "premium" ? draft() : kind === "portrait" ? { framing: "tight", lighting: "shadow", visibility: "clear" }
+    const payload = kind === "premium" ? premiumFixture() : kind === "pilot" ? draft() : kind === "portrait" ? { framing: "tight", lighting: "shadow", visibility: "clear" }
       : buildFallbackFreeReport(buildFallbackReport(answers, "en"), "en");
     return Response.json({ id: "synthetic", object: "chat.completion", created: 1, model: body.model,
       choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: "stop" }] });
@@ -214,6 +254,8 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   const premium = await generateOpenAiReport({ ...context, analysisId: "premium-fixture", reportFormatVersion: 4 });
   assert.ok(premium && "formatVersion" in premium.report);
   assert.equal(premium.report.formatVersion, 4);
+  assert.equal(premium.report.promptRevision, 4);
+  assert.deepEqual(premium.report.roleDetails?.map(role => role.roleId), roleIds);
   assert.deepEqual(calls.sort(), ["free", "portrait", "premium"]);
   assert.equal(premium.report.roles.length, 5);
   assert.ok(premium.report.roles.every(role => role.why && role.firstCheck));

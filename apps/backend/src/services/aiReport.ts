@@ -18,7 +18,7 @@ import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
 import { getOpenAiApiKey, getOpenAiClient, hasOpenAiClient } from "./openaiClient.js";
 import { isLikelyAudio, transcribeAudioAsset } from "./audioTranscription.js";
 import { buildCareerMessages, careerEvidence, careerJsonSchema, careerPromptRevision, parseCareerDraft, readCareerReport, resolveMarketOccupation } from "./careerReport.js";
-import { almaJobJsonSchema, almaJobPortraitJsonSchema, almaJobPromptRevision, almaJobRecording, buildAlmaJobMessages, parseAlmaJobDraft, readAlmaJobPortrait, readAlmaJobReport } from "./almaJobReport.js";
+import { almaJobJsonSchema, almaJobPortraitJsonSchema, almaJobPromptRevision, almaJobRecording, buildAlmaJobMessages, parseAlmaJobDraft, premiumRoadmapJsonSchema, premiumRoadmapPromptRevision, readAlmaJobPortrait, readAlmaJobReport } from "./almaJobReport.js";
 import { completeClassicMarketRoles, diagnosticActionKeys, directionActionKeys, marketRoleInstruction, readSectionActions, sectionActionInstruction, verifyClassicMarketRoles, withSectionActionSchema } from "./classicReportActions.js";
 import {
   asyncCompletionRetryDelay,
@@ -615,8 +615,9 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
           analysisId: context.analysisId,
           completionAttemptNonce: context.completionAttemptNonce,
           tier: "FULL",
-          promptVersion: almaJobPromptRevision
-        }, false, isPilot ? "full_alma_job_v3" : "full_premium_v4", isPilot ? "orken_alma_job_v3" : "orken_premium_v4", almaJobJsonSchema, useCompatibleAsync, 6000,
+          promptVersion: isPilot ? almaJobPromptRevision : premiumRoadmapPromptRevision
+        }, false, isPilot ? "full_alma_job_v3" : "full_premium_v4", isPilot ? "orken_alma_job_v3" : "orken_premium_v4",
+        isPilot ? almaJobJsonSchema : premiumRoadmapJsonSchema, useCompatibleAsync, isPilot ? 6000 : 7500,
         content => parseAlmaJobDraft(parseCompletionJson(content), evidence, locale, roadmapVersion))),
         analyzeAlmaJobPhoto(photoInput)
       ]);

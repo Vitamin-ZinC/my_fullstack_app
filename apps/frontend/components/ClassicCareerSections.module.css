@@ -1,0 +1,41 @@
+.fields {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+}
+
+.fields dt { font-weight: 700; }
+.fields dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.risks { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.plan { width: 100%; margin-top: 12px; table-layout: fixed; border-collapse: collapse; }
+.plan :is(th, td) { padding: 10px; text-align: start; vertical-align: top; border-bottom: 1px solid currentColor; overflow-wrap: anywhere; }
+.plan tr > :first-child { width: 15%; }
+.plan tr > :nth-child(2) { width: 35%; }
+.plan tbody th span { display: block; font-size: .85em; font-weight: 400; }
+.plan ul { margin: 0; padding-inline-start: 1.15em; }
+.plan li + li { margin-top: 6px; }
+
+@media screen and (max-width: 640px) {
+  .plan :is(tbody, tr, td, th) { display: block; }
+  .plan thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .plan tr > :nth-child(n) { width: auto; }
+  .plan tr { margin-bottom: 12px; border-bottom: 1px solid currentColor; }
+  .plan :is(th, td) { padding: 6px 0; border: 0; }
+  .plan td::before { content: attr(data-label); display: block; font-weight: 700; }
+}
+
+@media print {
+  :global(.report-page).printRoot { display: block; break-inside: auto; }
+  .printRoot :global(.report-section) { break-inside: auto; margin-block: 8pt; }
+  .printRoot :global(.report-section) h2 { break-after: avoid; }
+  .printRoot :global(.report-hero) { min-height: 0; break-after: avoid; margin-bottom: 8pt; }
+  :global(body):has(.printRoot) :global(.language-bar),
+  .printRoot :global(.habit-bridge-card),
+  .printRoot :global(.report-toc) { display: none; }
+  .printRoot :global(.roles-grid) { display: block; }
+  .printRoot :global(.roles-grid) :global(.role-card) + :global(.role-card) { margin-top: 6pt; }
+  .fields { gap: 4pt; margin-top: 6pt; }
+  .plan :is(th, td) { padding: 4pt; }
+  .plan thead { display: table-header-group; }
+  .plan tr, .risks li { break-inside: avoid; }
+}

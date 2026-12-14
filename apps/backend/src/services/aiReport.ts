@@ -18,7 +18,7 @@ import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
 import { getOpenAiApiKey, getOpenAiClient, hasOpenAiClient } from "./openaiClient.js";
 import { isLikelyAudio, transcribeAudioAsset } from "./audioTranscription.js";
 import { buildCareerMessages, careerEvidence, careerJsonSchema, careerPromptRevision, parseCareerDraft, readCareerReport, resolveMarketOccupation } from "./careerReport.js";
-import { almaJobJsonSchema, almaJobPortraitJsonSchema, almaJobPromptRevision, almaJobRecording, buildAlmaJobMessages, parseAlmaJobDraft, premiumRoadmapJsonSchema, premiumRoadmapPortraitJsonSchema, premiumRoadmapPromptRevision, readAlmaJobPortrait, readAlmaJobReport } from "./almaJobReport.js";
+import { almaJobJsonSchema, almaJobPortraitJsonSchema, almaJobPromptRevision, almaJobRecording, buildAlmaJobMessages, classicCareerInstruction, classicCareerJsonSchema, parseAlmaJobDraft, parseClassicCareerSections, premiumRoadmapJsonSchema, premiumRoadmapPortraitJsonSchema, premiumRoadmapPromptRevision, readAlmaJobPortrait, readAlmaJobReport, readClassicCareerSections } from "./almaJobReport.js";
 import { completeClassicMarketRoles, diagnosticActionKeys, directionActionKeys, marketRoleInstruction, readSectionActions, sectionActionInstruction, verifyClassicMarketRoles, withSectionActionSchema } from "./classicReportActions.js";
 import {
   asyncCompletionRetryDelay,
@@ -37,6 +37,7 @@ type ReportContext = {
   mediaAssets: MediaAsset[];
   reportFormatVersion?: number;
   enhanceClassic?: boolean;
+  structuredClassicCareer?: boolean;
   serialCompletions?: { spacingMs?: number; retryDelayMs?: number };
   completionAttemptNonce?: string;
   onProgress?: (event: { progress: number; stage: string; log: string }) => void;
@@ -249,6 +250,8 @@ export const reportFullSchema = reportDiagnosticsSchema.extend({
 
 type ReportDiagnostics = z.infer<typeof reportDiagnosticsSchema>;
 type ReportDirections = z.infer<typeof reportDirectionsSchema>;
+type ClassicDirections = Omit<ReportDirections, "top_roles"> & Pick<ReportFull, "top_roles" | "section_actions" | "classic_career">;
+const classicSynthesisSchema = reportDirectionsSchema.pick({ ikigai_zones: true, final_insight: true });
 
 export const reportFreeSchema = z.object({
   profession: z.string().min(2),
@@ -431,6 +434,12 @@ const reportDirectionsJsonSchema = {
     final_insight: reportFullJsonSchema.properties.final_insight
   }
 } as const;
+const classicSynthesisJsonSchema = withSectionActionSchema({
+  type: "object",
+  additionalProperties: false,
+  required: ["ikigai_zones", "final_insight", "classic_career"],
+  properties: { ...z.toJSONSchema(classicSynthesisSchema).properties, classic_career: classicCareerJsonSchema }
+}, ["ikigai", "review"]);
 
 function reportRoleSupplementJsonSchema(count: number) {
   return {
@@ -646,7 +655,53 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
 
   let freeCompletion: CompletionResult<ReportFree>;
   let diagnosticsCompletion: CompletionResult<ReportDiagnostics & Pick<ReportFull, "section_actions">>;
-  let directionsCompletion: CompletionResult<ReportDirections & Pick<ReportFull, "section_actions">>;
+  let directionsCompletion: CompletionResult<ClassicDirections>;
+  const generateDirections = async (): Promise<CompletionResult<ClassicDirections>> => {
+    if (context.reportFormatVersion === 1 && context.structuredClassicCareer) {
+      try {
+        return await createReportCompletion({
+          context, tier: "FULL", transcript, voiceMetrics, photoInput,
+          part: "full_classic_synthesis", schemaName: "ikigai_full_classic_synthesis",
+          jsonSchema: classicSynthesisJsonSchema, useAsync: useCompatibleAsync, maxTokens: 7500,
+          segmentInstruction: [
+            "SEGMENT REQUEST: return only ikigai_zones, final_insight, section_actions and classic_career. These fields override earlier requests for top_roles, fit percentages, career_action or invented future careers. Do not output an independent career ranking in the concluding paragraph.",
+            sectionActionInstruction, classicCareerInstruction()
+          ].join("\n"),
+          parseReport: content => {
+            const parsed = parseCompletionJson(content);
+            if (!isRecord(parsed)) throw new Error("Classic career segment must be a JSON object");
+            const classicCareer = parseClassicCareerSections(parsed.classic_career, locale);
+            return {
+              ...classicSynthesisSchema.parse(parsed), classic_career: classicCareer,
+              top_roles: classicCareer.roles.map((role, index) => ({
+                ...resolveMarketOccupation(role.roleId, locale)!, match: 0, why: role.why,
+                voiceEvidence: "", faceEvidence: "", strengths: "", risks: classicCareer.roleDetails[index].tradeoff ?? ""
+              })),
+              career_action: classicCareer.weeks.map(week => week.outcome).join("\n"),
+              section_actions: readSectionActions(parsed.section_actions)
+            };
+          }
+        });
+      } catch {
+        reportProgress(context, Math.max(75, generationProgress), "Завершаем отчёт в классическом формате...", "Finishing the report in the classic format...");
+      }
+    }
+    return createReportCompletion({
+      context, tier: "FULL", transcript, voiceMetrics, photoInput,
+      part: "full_directions", schemaName: "ikigai_full_directions",
+      jsonSchema: enhanceClassic ? withSectionActionSchema(reportDirectionsJsonSchema, directionActionKeys) : reportDirectionsJsonSchema,
+      useAsync: useCompatibleAsync, maxTokens: 6000,
+      segmentInstruction: enhanceClassic
+        ? [fullDirectionsSegmentInstruction, sectionActionInstruction, marketRoleInstruction(), "Use human-readable catalog titles in prose such as career_action, not IDs."].join("\n")
+        : fullDirectionsSegmentInstruction,
+      parseReport: content => {
+        const parsed = parseCompletionJson(content);
+        if (!isRecord(parsed)) throw new Error("Career report segment must be a JSON object");
+        const directions = reportDirectionsSchema.parse(parsed);
+        return enhanceClassic ? { ...directions, section_actions: readSectionActions(parsed.section_actions) } : directions;
+      }
+    });
+  };
   let diagnosticsParseAttempt = 0;
   try {
     const [free, diagnostics, directions] = await Promise.allSettled([
@@ -672,27 +727,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
           return enhanceClassic && isRecord(parsed) ? { ...diagnostics, section_actions: readSectionActions(parsed.section_actions) } : diagnostics;
         }
       })),
-      runPart("Профессиональные направления готовы...", "Career directions completed...", () => createReportCompletion({
-        context,
-        tier: "FULL",
-        transcript,
-        voiceMetrics,
-        photoInput,
-        part: "full_directions",
-        schemaName: "ikigai_full_directions",
-        jsonSchema: enhanceClassic ? withSectionActionSchema(reportDirectionsJsonSchema, directionActionKeys) : reportDirectionsJsonSchema,
-        useAsync: useCompatibleAsync,
-        maxTokens: 6000,
-        segmentInstruction: enhanceClassic
-          ? [fullDirectionsSegmentInstruction, sectionActionInstruction, marketRoleInstruction(), "Use human-readable catalog titles in prose such as career_action, not IDs."].join("\n")
-          : fullDirectionsSegmentInstruction,
-        parseReport: (content) => {
-          const parsed = parseCompletionJson(content);
-          if (!isRecord(parsed)) throw new Error("Career report segment must be a JSON object");
-          const directions = reportDirectionsSchema.parse(parsed);
-          return enhanceClassic ? { ...directions, section_actions: readSectionActions(parsed.section_actions) } : directions;
-        }
-      }))
+      runPart("Профессиональные направления готовы...", "Career directions completed...", generateDirections)
     ]);
     // Let in-flight parts finish before the worker records a terminal status.
     if (free.status === "rejected") throw free.reason;
@@ -704,8 +739,10 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   }
 
   const diagnostics = diagnosticsCompletion.report;
-  const directions = normalizeDirectionsValue(directionsCompletion.report, diagnostics, normalizeUiLocale(context.locale));
-  const initialRoles = enhanceClassic ? verifyClassicMarketRoles(directions.top_roles, locale) : uniqueTopRoles(directions.top_roles);
+  const classicCareer = directionsCompletion.report.classic_career;
+  const directions = classicCareer ? directionsCompletion.report : normalizeDirectionsValue(directionsCompletion.report, diagnostics, locale);
+  const initialRoles: ReportFull["top_roles"] = classicCareer ? directions.top_roles
+    : enhanceClassic ? verifyClassicMarketRoles(directions.top_roles, locale) : uniqueTopRoles(directions.top_roles);
   const missingRoleCount = Math.max(0, 5 - initialRoles.length);
   let supplementedRoles: ReportFull["top_roles"] = [];
   let supplementPromptVersion = 0;
@@ -758,8 +795,14 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   const aiRoleCount = uniqueTopRoles([...initialRoles, ...supplementedRoles]).length;
   const fallbackRoleCount = Math.max(0, 5 - aiRoleCount);
   const report = mergeFullReportParts(diagnostics, { ...directions, top_roles: initialRoles }, supplementedRoles, normalizeUiLocale(context.locale));
-  if (enhanceClassic) {
+  if (classicCareer) {
+    report.classic_career = classicCareer;
+    report.top_roles = initialRoles;
+    report.career_action = directions.career_action;
+  } else if (enhanceClassic) {
     report.top_roles = completeClassicMarketRoles([...initialRoles, ...supplementedRoles].sort((a, b) => b.match - a.match), locale);
+  }
+  if (enhanceClassic) {
     report.section_actions = { ...diagnosticsCompletion.report.section_actions, ...directionsCompletion.report.section_actions };
   }
   // Only trusted DSP output is attached here, after parsing all model responses.
@@ -1002,6 +1045,8 @@ export function normalizeFullReportValue(value: unknown, locale: UiLocale = "ru"
   if (measured.success) report.audio_analysis = measured.data;
   const careerPath = readCareerReport(isRecord(value) ? value.career_path : undefined);
   if (careerPath) report.career_path = careerPath;
+  const classicCareer = readClassicCareerSections(isRecord(value) ? value.classic_career : undefined, locale);
+  if (classicCareer) report.classic_career = classicCareer;
   const actionNotes = readSectionActions(isRecord(value) ? value.section_actions : undefined);
   if (Object.keys(actionNotes).length > 0) report.section_actions = actionNotes;
   const rawMarketRoles = isRecord(value) && Array.isArray(value.top_roles) ? value.top_roles.filter(isRecord) : [];

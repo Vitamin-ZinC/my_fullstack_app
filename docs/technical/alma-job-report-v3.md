@@ -30,6 +30,15 @@ Do not rewrite existing records. V1/V2 and the V3 admin/pilot paths still work.
 To stop issuing V4 while keeping existing V4 results accessible, select the
 previous setting without downgrading the running reader.
 
+## Classic premium (V1)
+
+New V1 reports keep the classic page, Ikigai, voice and face sections. Only
+roles, risks and the 30-day plan are replaced when the worker saves validated
+`classic_career` sections. A legacy V1 report lacks that property and keeps
+its original layout. V2 previews and saved V3/V4 reports are unaffected.
+A failed structured completion uses the existing classic directions pipeline
+so the diagnostic can still finish.
+
 ## Enable or preview
 
 1. Deploy the contracts, backend, worker and frontend together. Leave

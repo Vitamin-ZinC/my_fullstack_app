@@ -11,7 +11,9 @@ import { AudioSignalPanel } from "@/components/AudioSignalPanel";
 import { AlmaJobReport } from "@/components/AlmaJobReport";
 import { CareerReportContent, CareerReportNavigation, CareerReportPrintMap } from "@/components/CareerReport";
 import { ClassicReportAction } from "@/components/ClassicReportAction";
+import { ClassicCareerPlan, ClassicCareerRisks, ClassicCareerRoles } from "@/components/ClassicCareerSections";
 import careerStyles from "@/components/CareerReport.module.css";
+import classicStyles from "@/components/ClassicCareerSections.module.css";
 import { api, ApiRequestError, restoreSessionFromUrl } from "@/lib/api";
 import { useSiteText } from "@/lib/useSiteText";
 
@@ -26,6 +28,7 @@ export default function FullReportPage() {
   const pilot = premium && "formatVersion" in premium ? premium : null;
   const report = premium && "top_roles" in premium ? premium : null;
   const careerPath = report?.career_path;
+  const classicCareer = report?.classic_career;
   const marketRoles = report?.top_roles.every(role => Boolean(role.sourceUrl)) ?? false;
   const en = locale === "en";
   const [habitConfig, setHabitConfig] = useState<HabitConfigResponse | null>(null);
@@ -77,7 +80,7 @@ export default function FullReportPage() {
   if (pilot) return <AlmaJobReport report={pilot} locale={locale} navigatorHref={`/habits?from=ikigai&analysisId=${analysisId}`} />;
 
   return (
-    <article className={`report-page stack${careerPath ? " " + careerStyles.printRoot : ""}`} data-testid="full-report-page">
+    <article className={`report-page stack${careerPath ? " " + careerStyles.printRoot : classicCareer ? " " + classicStyles.printRoot : ""}`} data-testid="full-report-page">
       <section className="report-hero">
         <div className="report-eyebrow">{text.eyebrow}</div>
         <h1 className="report-title">{careerPath ? (locale === "en" ? "Career roadmap" : "Карьерный маршрут") : text.title}</h1>
@@ -153,6 +156,7 @@ export default function FullReportPage() {
               ? (en ? "The catalog confirms the occupation, not demand or personal fit." : "Справочник подтверждает существование профессии, но не спрос на неё и не вашу пригодность.")
               : text.rolesIntro}</p>
             {!marketRoles && <p className="report-section-note">{text.scoreMeaning}</p>}
+            {classicCareer ? <ClassicCareerRoles value={classicCareer} locale={locale} /> : <>
             <div className="roles-grid">
               {report.top_roles.slice(0, 5).map((role) => (
                 <div className="role-card" key={role.name}>
@@ -170,16 +174,20 @@ export default function FullReportPage() {
               ))}
             </div>
             <ClassicReportAction section="roles" value={report.section_actions?.roles} locale={locale} />
+            </>}
           </section>
           <section id="section-5" className="report-section">
             <h2>{visibleSections[5]}</h2>
             <p className="report-section-note">{text.risksIntro}</p>
-            <ClassicReportAction section="risks" value={report.section_actions?.risks} locale={locale} />
+            {classicCareer ? <ClassicCareerRisks value={classicCareer} locale={locale} />
+              : <ClassicReportAction section="risks" value={report.section_actions?.risks} locale={locale} />}
           </section>
           <section id="section-6" className="report-section">
-            <h2>{visibleSections[6]}</h2>
+            <h2 id={classicCareer ? "classic-career-plan-title" : undefined}>{visibleSections[6]}</h2>
+            {classicCareer ? <ClassicCareerPlan value={classicCareer} locale={locale} /> : <>
             <div className="highlight-box">{report.career_action}</div>
             <ClassicReportAction section="plan" value={report.section_actions?.plan} locale={locale} />
+            </>}
           </section>
           <section id="section-7" className="report-section">
             <h2>{visibleSections[7]}</h2>

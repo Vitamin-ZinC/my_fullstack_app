@@ -74,6 +74,13 @@ function premiumFixture() {
   return value;
 }
 
+async function reportProvider() {
+  const { getOpenAiClient } = await import("./openaiClient.js");
+  const client = getOpenAiClient();
+  assert.ok(client);
+  return client as unknown as { fetch: typeof fetch };
+}
+
 test("V4 keeps longer prose and publishes full detail for all five roles without changing stored V4 revision 3", () => {
   const value = premiumFixture();
   value.final_insight = "If you can explain each decision in the sample and a reviewer can follow the same steps without your help, try a real brief. Otherwise, write down the hardest step, revise that part of the exercise, and ask the same reviewer to check what changed next week.";
@@ -180,6 +187,57 @@ test("V4 uses visible activity cues and measured speech without requiring a quot
   assert.ok(parseAlmaJobDraft(premiumFixture(), [], "ru", 4));
 });
 
+test("classic V1 adds only the three structured sections, preserves stored reports and falls back on a provider failure", async t => {
+  const { prisma } = await import("../lib/prisma.js");
+  const { generateOpenAiReport, readPremiumReport } = await import("./aiReport.js");
+  const { buildFallbackReport, buildFallbackFreeReport } = await import("./report.js");
+  const original = prisma.promptTemplate.findFirst;
+  prisma.promptTemplate.findFirst = t.mock.fn(async () => null) as unknown as typeof original;
+  t.after(() => { prisma.promptTemplate.findFirst = original; });
+  const legacy = buildFallbackReport(answers, "en");
+  const fallback = { ...legacy, ...buildFallbackFreeReport(legacy, "en") };
+  const { roles, roleDetails, weeks, risks, plan } = premiumFixture();
+  const calls: string[] = [];
+  let rejectSynthesis = false;
+  t.mock.method(await reportProvider(), "fetch", async (url: string, options: RequestInit) => {
+    const request = new Request(url, options);
+    assert.equal(new URL(request.url).hostname, "gateway.example.invalid");
+    const body = await request.json() as { messages: unknown; model: string };
+    const content = JSON.stringify(body.messages);
+    const synthesis = content.includes("ikigai_full_classic_synthesis");
+    calls.push(synthesis ? "structured" : content.includes("ikigai_full_directions") ? "legacy" : "other");
+    if (synthesis && rejectSynthesis) return Response.json({ error: "Synthetic provider failure" }, { status: 400 });
+    const data = synthesis
+      ? { ikigai_zones: fallback.ikigai_zones, final_insight: fallback.final_insight, classic_career: { roles, roleDetails, weeks, risks, plan } }
+      : { ...fallback, top_roles: roleIds.map(name => ({ ...legacy.top_roles[0], name })) };
+    return Response.json({ id: "synthetic", object: "chat.completion", created: 1, model: body.model,
+      choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(data) }, finish_reason: "stop" }] });
+  });
+  const context = { analysisId: "classic-sections-test", locale: "en", answers, mediaAssets: [], reportFormatVersion: 1 as const, enhanceClassic: true, structuredClassicCareer: true };
+  const result = await generateOpenAiReport(context);
+  assert.ok(result?.report.classic_career);
+  assert.deepEqual(result.report.classic_career.roles.map(role => role.roleId), roleIds);
+  assert.deepEqual(result.report.classic_career.risks, risks);
+  assert.deepEqual(result.report.classic_career.weeks, weeks);
+  assert.equal(result.report.top_roles[0].name, "Graphic Designer");
+  assert.ok(result.report.top_roles.every(role => role.match === 0 && role.sourceUrl));
+  assert.ok(result.report.voice_analysis && result.report.face_analysis && result.report.ikigai_zones);
+  assert.equal(result.report.career_path, undefined);
+  assert.equal("formatVersion" in result.report, false);
+  const stored = readPremiumReport(result.report, "en", 1);
+  assert.ok(stored && "top_roles" in stored);
+  assert.deepEqual(stored.classic_career, result.report.classic_career);
+  assert.ok(!("classic_career" in readPremiumReport(legacy, "en", 1)!));
+  assert.equal(calls.filter(kind => kind === "structured").length, 1);
+  assert.ok(!calls.includes("legacy"));
+
+  rejectSynthesis = true;
+  const recovered = await generateOpenAiReport({ ...context, analysisId: "classic-fallback-test" });
+  assert.ok(recovered?.report.top_roles.length === 5);
+  assert.equal(recovered.report.classic_career, undefined);
+  assert.ok(calls.includes("legacy"));
+});
+
 test("pilot audio only exposes measured, usable recording values", () => {
   const acoustics = { speechSeconds: 21, pauses: { status: "usable", medianMs: 650 },
     pitch: { status: "limited", rangeSemitones: 2 },
@@ -243,7 +301,7 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   const calls: string[] = [];
   let rejectPortrait = false;
   let expectPremiumPhoto = false;
-  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+  t.mock.method(await reportProvider(), "fetch", async (url: string, options: RequestInit) => {
     const request = new Request(url, options);
     assert.equal(new URL(request.url).hostname, "gateway.example.invalid");
     const body = await request.json() as { messages: unknown; model: string };

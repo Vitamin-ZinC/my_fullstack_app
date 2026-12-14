@@ -84,6 +84,7 @@ export type ReportFree = {
 
 export type ReportFull = {
   career_path?: import("#career-report").CareerReport;
+  classic_career?: import("#career-report").ClassicCareerSections;
   section_actions?: Partial<Record<ReportActionSection, ReportSectionAction>>;
   audio_analysis?: import("./audio.js").AudioSignalAnalysis;
   profession: string;

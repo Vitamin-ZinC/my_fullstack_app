@@ -43,6 +43,12 @@ export type AlmaJobReport = {
   final_insight: string;
 };
 
+export type ClassicCareerSections = Pick<AlmaJobReport, "risks" | "weeks"> & {
+  roles: Array<Omit<AlmaJobReport["roles"][number], "quote">>;
+  roleDetails: NonNullable<AlmaJobReport["roleDetails"]>;
+  plan: NonNullable<AlmaJobReport["plan"]>;
+};
+
 export type CareerReport = {
   formatVersion: 2;
   promptRevision: number;

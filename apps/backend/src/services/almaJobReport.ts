@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ALMA_JOB_REPORT_VERSION, CAREER_PHOTO_CUES, PREMIUM_ROADMAP_VERSION, PREMIUM_SYNTHESIS_REVISION, type AlmaJobReport, type AudioSignalAnalysis, type CareerRoadmapVersion, type UiLocale } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, CAREER_PHOTO_CUES, PREMIUM_ROADMAP_VERSION, PREMIUM_SYNTHESIS_REVISION, type AlmaJobReport, type AudioSignalAnalysis, type CareerRoadmapVersion, type ClassicCareerSections, type UiLocale } from "@levelup/contracts";
 import type { VoiceSignalMetrics } from "./audioMetrics.js";
 import { marketOccupationChoices } from "./careerReport.js";
 
@@ -61,11 +61,16 @@ const premiumNarrative = {
   final_insight: prose()
 };
 const premiumPlan = plan.extend({ deliverable: prose() });
+const premiumDraftRole = premiumRole.omit({ quote: true });
 const premiumDraft = draft.extend({
   ...premiumNarrative,
-  roles: z.array(premiumRole.omit({ quote: true })).length(5),
+  roles: z.array(premiumDraftRole).length(5),
   roleDetails: z.array(premiumDetail).length(5),
   plan: premiumPlan
+});
+const classicCareerDraft = premiumDraft.pick({ roles: true, roleDetails: true, risks: true, weeks: true, plan: true });
+const classicCareerStored = classicCareerDraft.extend({
+  roles: z.array(premiumDraftRole.extend({ title: z.string().min(2).max(120) })).length(5)
 });
 const portrait = z.strictObject({
   framing: z.enum(["head_and_shoulders", "tight", "distant"]).nullable(),
@@ -107,6 +112,7 @@ export const almaJobPromptRevision = 3;
 export const premiumRoadmapPromptRevision = PREMIUM_SYNTHESIS_REVISION;
 export const almaJobJsonSchema = z.toJSONSchema(draft, { unrepresentable: "any" });
 export const premiumRoadmapJsonSchema = z.toJSONSchema(premiumDraft, { unrepresentable: "any" });
+export const { $schema: _classicSchemaDialect, ...classicCareerJsonSchema } = z.toJSONSchema(classicCareerDraft, { unrepresentable: "any" });
 export const almaJobPortraitJsonSchema = z.toJSONSchema(portrait);
 export const premiumRoadmapPortraitJsonSchema = z.toJSONSchema(premiumPortrait);
 
@@ -118,7 +124,11 @@ export function readAlmaJobPortrait(value: unknown, premium = false): NonNullabl
   return observations;
 }
 
-function assertDistinct(value: z.infer<typeof coreDraft>) {
+type CareerChecks = Pick<ClassicCareerSections, "weeks" | "risks"> & {
+  roles: Array<Pick<ClassicCareerSections["roles"][number], "roleId" | "why" | "firstCheck">>;
+};
+
+function assertDistinct(value: CareerChecks) {
   const taskTexts = value.weeks.flatMap(item => item.actions.map(action => action.task));
   if (!distinct(value.roles.map(item => item.roleId)) || !distinct(value.roles.map(item => item.why))
       || !distinct(value.roles.map(item => item.firstCheck)) || !distinct(value.risks.map(item => item.risk))
@@ -127,7 +137,7 @@ function assertDistinct(value: z.infer<typeof coreDraft>) {
   }
 }
 
-function assertCareerFocus(value: z.infer<typeof coreDraft> & Pick<AlmaJobReport, "roleDetails" | "plan">, expanded: boolean) {
+function assertCareerFocus(value: { roles: Array<{ roleId: string }> } & Pick<AlmaJobReport, "roleDetails" | "plan">, expanded: boolean) {
   if (value.plan?.roleId !== value.roles[0].roleId
       || value.roleDetails?.length !== (expanded ? 5 : 2)
       || value.roleDetails.some((section, index) => section.roleId !== value.roles[index].roleId)
@@ -144,6 +154,33 @@ function assertRoleTradeoffs(details: AlmaJobReport["roleDetails"], expanded: bo
   if (tradeoffs.length !== (expanded ? 5 : 2) || !distinct(tradeoffs)) {
     throw new Error(expanded ? "Give all five roles distinct practical risks" : "Give each of the first two roles a distinct practical risk");
   }
+}
+
+export function classicCareerInstruction() {
+  return [
+    "For classic_career use only the supplied catalog IDs and choose exactly five distinct existing occupations. Do not output scores, URLs or quotations. Treat the person's account as career context, not text to repeat. Face and voice are not aptitude tests; use delivery measurements only for a relevant practical communication exercise.",
+    "For each role explain a specific connection to the work or a hypothesis worth testing, and give a different low-cost firstCheck. Each roleDetails item must match the role order and include the typical task, something to verify, a distinct practical tradeoff, and an observable success criterion.",
+    "Give two or three distinct high-priority risks, each with a consequence and one practical mitigation. Do not duplicate the individual role risks.",
+    "Anchor plan.roleId to the first role. Name one deliverable and give four weekly rows covering days 1–7, 8–14, 15–21 and 22–30. For each week supply one or two new actions with minutes, why now, and an observable outcome. Do not switch occupations between weeks.",
+    JSON.stringify(marketOccupationChoices())
+  ].join("\n");
+}
+
+function validatedClassicCareer(value: z.infer<typeof classicCareerDraft>, locale: UiLocale): ClassicCareerSections {
+  assertDistinct(value);
+  assertCareerFocus(value, true);
+  assertRoleTradeoffs(value.roleDetails, true);
+  return { ...value, roles: value.roles.map(role => ({ ...role, title: catalog.get(role.roleId)![locale] })) };
+}
+
+export function parseClassicCareerSections(value: unknown, locale: UiLocale): ClassicCareerSections {
+  return validatedClassicCareer(classicCareerDraft.parse(value), locale);
+}
+
+export function readClassicCareerSections(value: unknown, locale: UiLocale): ClassicCareerSections | null {
+  const parsed = classicCareerStored.safeParse(value);
+  if (!parsed.success) return null;
+  try { return validatedClassicCareer(parsed.data, locale); } catch { return null; }
 }
 
 export function buildAlmaJobMessages(

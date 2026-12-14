@@ -45,6 +45,7 @@ export const worker = new Worker("analysis", async (job) => {
       mediaAssets: analysis.mediaAssets,
       reportFormatVersion: analysis.reportFormatVersion,
       enhanceClassic: true,
+      structuredClassicCareer: true,
       onProgress: queueReportProgress
     });
     await reportProgressQueue;

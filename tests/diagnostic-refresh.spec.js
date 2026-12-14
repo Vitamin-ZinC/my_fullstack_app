@@ -54,6 +54,49 @@ test('public premium report presents eight practical actions and market roles wi
   }
 });
 
+test('new classic premium keeps the classic sections and prints three targeted upgrades', async ({ page }, info) => {
+  const ids = ['13-1111.00', '13-1161.00', '15-2051.01', '43-4051.00', '27-1024.00'];
+  const names = ['Management Analyst', 'Market Research Analyst', 'Business Intelligence Analyst', 'Customer Service Representative', 'Graphic Designer'];
+  const classicCareer = {
+    roles: ids.map((roleId, i) => ({ roleId, title: names[i], why: `Reason to try role ${i + 1}.`, firstCheck: `Complete a test task for role ${i + 1}.` })),
+    roleDetails: ids.map(roleId => ({ roleId, typicalTask: 'Produce a reliable work sample.', gap: 'Ask a colleague to verify the result.', tradeoff: 'A noisy source can change the conclusion.', checkOutcome: 'A colleague can reproduce the result.' })),
+    risks: [{ risk: 'Comparing too many directions', consequence: 'The result stays unclear.', response: 'Test one role first.' }, { risk: 'Spending before testing', consequence: 'The course may not fit.', response: 'Complete a small task first.' }],
+    plan: { roleId: ids[0], deliverable: 'One process improvement brief' },
+    weeks: ['Collect notes', 'Draft a sample', 'Collect feedback', 'Decide what to do next'].map(outcome => ({
+      actions: [{ task: 'Set aside a block to work on the brief.', minutes: 25 }], reason: 'Reduce uncertainty before the next step.', outcome
+    }))
+  };
+  await mockReports(page, { fullOverrides: {
+    top_roles: fullReport.top_roles.map((role, i) => ({ ...role, name: names[i], sourceUrl: 'https://www.onetonline.org/link/summary/' + ids[i] })),
+    classic_career: classicCareer
+  } });
+  for (const lang of ['ru', 'en']) {
+    await page.goto(base + '/report/classic-career/full?lang=' + lang);
+    const report = page.getByTestId('full-report-page');
+    await expect(report.locator('#section-0')).toBeVisible();
+    await expect(report.locator('#section-2 .metric-card')).toHaveCount(1);
+    await expect(report.locator('#section-3 .metric-card')).toHaveCount(1);
+    await expect(report.getByTestId('classic-career-roles').locator('article')).toHaveCount(5);
+    await expect(report.getByTestId('classic-career-risks').locator('li')).toHaveCount(2);
+    const plan = report.getByTestId('classic-career-plan');
+    await expect(plan.locator('tbody tr')).toHaveCount(4);
+    await expect(plan).toContainText('One process improvement brief');
+    await expect(plan).not.toContainText(fullReport.career_action);
+    await expect(page.getByTestId('premium-roadmap-report')).toHaveCount(0);
+    for (const width of [360, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await page.setViewportSize({ width: 360, height: 900 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(plan.locator('thead')).toBeVisible();
+    await expect(report.locator('.report-toc')).toBeHidden();
+    await expect(page.locator('.language-bar')).toBeHidden();
+    await page.pdf({ path: info.outputPath(`classic-upgrades-${lang}.pdf`), format: 'A4', printBackground: true });
+    await page.emulateMedia({ media: 'screen' });
+  }
+});
+
 test('career report V2 separates catalog roles and future hypotheses, and prints without navigation', async ({ page }, info) => {
   const ids = ['13-1111.00', '13-1161.00', '15-2051.01'];
   const names = ['Management Analyst', 'Market Research Analyst', 'Business Intelligence Analyst'];

@@ -41,6 +41,13 @@ so the diagnostic can still finish. The upgraded V1 generates the free,
 diagnostic and career segments in order and repairs JSON through the async
 gateway when enabled, rather than adding synchronous requests under load.
 
+The admin setting `report_classic_model` accepts
+`{"model":"gpt-6-luna","activeFrom":"<UTC ISO timestamp>"}` or `null`.
+When set, only V1 diagnostics created at or after the cutoff use Luna for
+free and premium generation and JSON repair. The global chat model, audio
+transcription, Telegram, V2/V3/V4 generation and existing reports are unchanged.
+Use `null` to stop the override without redeploying.
+
 ## Enable or preview
 
 1. Deploy the contracts, backend, worker and frontend together. Leave

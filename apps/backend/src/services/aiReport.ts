@@ -12,6 +12,7 @@ import { env } from "../env.js";
 import { readMediaAssetBuffer } from "./media.js";
 import { inlineReportPhoto, assertReportPhotoReady, assertPhotoEvidence, redactPhotoPayload } from "./reportPhoto.js";
 import { buildReportPromptMessages } from "./reportPrompts.js";
+import { GPT_6_LUNA } from "./reportModel.js";
 import { analyzeAudioMetrics, type AudioTranscription, type VoiceSignalMetrics } from "./audioMetrics.js";
 import { audioSignalSchema } from "./audioSignalSchema.js";
 import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
@@ -38,6 +39,7 @@ type ReportContext = {
   reportFormatVersion?: number;
   enhanceClassic?: boolean;
   structuredClassicCareer?: boolean;
+  reportModel?: typeof GPT_6_LUNA;
   serialCompletions?: { spacingMs?: number; retryDelayMs?: number };
   completionAttemptNonce?: string;
   onProgress?: (event: { progress: number; stage: string; log: string }) => void;
@@ -87,7 +89,8 @@ type CompletionResult<TReport> = {
 type OpenAiClient = NonNullable<ReturnType<typeof getOpenAiClient>>;
 type ResponseFormat = NonNullable<ChatCompletionCreateParamsNonStreaming["response_format"]>;
 type ChatCompletionParams = Omit<ChatCompletionCreateParamsNonStreaming, "response_format">;
-type CompatibleChatCompletionParams = ChatCompletionParams & {
+type CompatibleChatCompletionParams = Omit<ChatCompletionParams, "reasoning_effort"> & {
+  reasoning_effort?: ChatCompletionParams["reasoning_effort"] | "none";
   thinking?: { type: "disabled" };
 };
 type AsyncCompletionJob = {
@@ -836,7 +839,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   return {
     reportFree: freeCompletion.report,
     report,
-    model: env.OPENAI_MODEL,
+    model: context.reportModel ?? env.OPENAI_MODEL,
     promptVersion,
     promptVersions: {
       free: freeCompletion.promptVersion,
@@ -1157,6 +1160,7 @@ async function buildCompletionInput(
     systemPrompt: prompts.systemPrompt,
     analysisId: context.analysisId,
     completionAttemptNonce: context.completionAttemptNonce,
+    ...(context.reportModel ? { model: context.reportModel } : {}),
     tier,
     promptVersion: prompts.promptVersion
   };
@@ -1235,8 +1239,10 @@ async function createChatCompletionWithJsonMode(
   params: CompatibleChatCompletionParams,
   responseFormat: ResponseFormat | null
 ) {
+  // The installed SDK types predate Luna's "none" reasoning setting.
+  const sdkParams = params as ChatCompletionParams;
   if (!responseFormat) {
-    return withOpenAiDeadline((signal) => openai.chat.completions.create(params, {
+    return withOpenAiDeadline((signal) => openai.chat.completions.create(sdkParams, {
       timeout: env.OPENAI_REQUEST_TIMEOUT_MS,
       signal
     }));
@@ -1244,7 +1250,7 @@ async function createChatCompletionWithJsonMode(
 
   try {
     return await withOpenAiDeadline((signal) => openai.chat.completions.create({
-        ...params,
+        ...sdkParams,
         response_format: responseFormat
       }, {
         timeout: env.OPENAI_REQUEST_TIMEOUT_MS,
@@ -1254,7 +1260,7 @@ async function createChatCompletionWithJsonMode(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!isResponseFormatUnsupportedError(message)) throw error;
-    return withOpenAiDeadline((signal) => openai.chat.completions.create(params, {
+    return withOpenAiDeadline((signal) => openai.chat.completions.create(sdkParams, {
       timeout: env.OPENAI_REQUEST_TIMEOUT_MS,
       signal
     }));
@@ -1266,11 +1272,25 @@ function withCompatibleGenerationControls(params: ChatCompletionParams): Compati
     ...params,
     messages: normalizeCompatibleChatMessages(params.messages) as ChatCompletionMessageParam[]
   };
+  if (params.model === GPT_6_LUNA) {
+    const { max_tokens: limit, temperature: _temperature, ...rest } = normalizedParams;
+    return {
+      ...rest,
+      reasoning_effort: "none",
+      ...(limit != null ? { max_completion_tokens: limit } : {})
+    };
+  }
   if (supportsNativeJsonSchemaResponseFormat()) return normalizedParams;
   return {
     ...normalizedParams,
     thinking: { type: "disabled" }
   };
+}
+
+function assertLunaResponse(requested: string, response: ChatCompletion) {
+  if (requested === GPT_6_LUNA && response.model !== GPT_6_LUNA && !/^gpt-6-luna-\d{4}-\d{2}-\d{2}$/.test(response.model ?? "")) {
+    throw new Error("The gateway did not return the requested GPT-6 Luna model");
+  }
 }
 
 function buildAsyncIdempotencyKey(
@@ -1451,7 +1471,7 @@ async function requestReportJsonRepair(
   ];
 
   const params = withCompatibleGenerationControls({
-    model: env.OPENAI_MODEL,
+    model: input.model ?? env.OPENAI_MODEL,
     temperature: 0,
     max_tokens: queuedRepairTokens === undefined ? getRepairMaxTokens() : Math.min(env.OPENAI_MAX_OUTPUT_TOKENS, queuedRepairTokens),
     messages: repairMessages
@@ -1460,6 +1480,7 @@ async function requestReportJsonRepair(
     ? await createChatCompletionWithJsonMode(openai, params, responseFormat)
     : await createAsyncChatCompletion(params, responseFormat, buildAsyncIdempotencyKey(
         input, `${schemaName}_repair_${attempt}`, input.userContent.some(part => part.type === "image_url"), params));
+  assertLunaResponse(params.model, response);
 
   const message = response.choices?.[0]?.message;
   if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused JSON repair: ${message.refusal}`);
@@ -1527,7 +1548,7 @@ async function requestReportCompletion<TReport>(
     const responseFormat = buildResponseFormat(schemaName, jsonSchema);
 
     const params = withCompatibleGenerationControls({
-      model: env.OPENAI_MODEL,
+      model: input.model ?? env.OPENAI_MODEL,
       temperature: 0.25,
       max_tokens: Math.min(env.OPENAI_MAX_OUTPUT_TOKENS, maxTokens ?? getReportMaxTokens(input.tier)),
       messages
@@ -1535,6 +1556,7 @@ async function requestReportCompletion<TReport>(
     const response = useAsync
       ? await createChatCompletionWithAsyncFallback(openai, params, responseFormat, buildAsyncIdempotencyKey(input, schemaName, photoInputUsed, params))
       : await createChatCompletionWithJsonMode(openai, params, responseFormat);
+    assertLunaResponse(params.model, response);
 
     const message = response.choices?.[0]?.message;
     if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused report generation: ${message.refusal}`);

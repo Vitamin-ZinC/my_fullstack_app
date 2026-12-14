@@ -10,6 +10,7 @@ import { allowSampleReport, publicReportFailureMessage } from "../services/analy
 import { sendDueTelegramReminders } from "../services/telegramBot.js";
 import { processTelegramCommunityUpdate, sendDueTelegramCommunityPosts, type TelegramCommunityUpdate } from "../services/telegramCommunityBot.js";
 import { retryPartnerCoreEvents } from "../services/partnerCore.js";
+import { resolveClassicDiagnosticModel } from "../services/reportModel.js";
 
 export const worker = new Worker("analysis", async (job) => {
   const { analysisId } = job.data as { analysisId: string };
@@ -46,6 +47,7 @@ export const worker = new Worker("analysis", async (job) => {
       reportFormatVersion: analysis.reportFormatVersion,
       enhanceClassic: true,
       structuredClassicCareer: true,
+      reportModel: await resolveClassicDiagnosticModel(analysis),
       onProgress: queueReportProgress
     });
     await reportProgressQueue;

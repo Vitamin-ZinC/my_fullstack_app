@@ -217,6 +217,7 @@ test("classic V1 adds only the three structured sections, preserves stored repor
   const context = { analysisId: "classic-sections-test", locale: "en", answers, mediaAssets: [], reportFormatVersion: 1 as const, enhanceClassic: true, structuredClassicCareer: true };
   const result = await generateOpenAiReport(context);
   assert.ok(result?.report.classic_career);
+  assert.notEqual(result.model, "gpt-6-luna");
   assert.deepEqual(result.report.classic_career.roles.map(role => role.roleId), roleIds);
   assert.deepEqual(result.report.classic_career.risks, risks);
   assert.deepEqual(result.report.classic_career.weeks, weeks);
@@ -254,7 +255,11 @@ test("classic V1 adds only the three structured sections, preserves stored repor
       return Response.json({ status: "succeeded", response: job });
     }
     assert.match(endpoint.pathname, /\/chat\/completions\/async$/);
-    const body = await request.json() as { messages: unknown; model: string };
+    const body = await request.json() as { messages: unknown; model: string; reasoning_effort?: string; max_completion_tokens?: number };
+    assert.equal(body.model, "gpt-6-luna");
+    assert.equal(body.reasoning_effort, "none");
+    assert.ok(body.max_completion_tokens);
+    for (const legacyParameter of ["max_tokens", "temperature", "thinking"]) assert.ok(!(legacyParameter in body));
     const content = JSON.stringify(body.messages);
     const kind = content.includes("You repair report-generation JSON") ? "repair"
       : content.includes("ikigai_full_classic_synthesis") ? "directions"
@@ -270,8 +275,9 @@ test("classic V1 adds only the three structured sections, preserves stored repor
     return Response.json({ job_id: jobId });
   });
   const syncCalls = calls.length;
-  const queuedReport = await generateOpenAiReport({ ...context, analysisId: "classic-async-test" });
+  const queuedReport = await generateOpenAiReport({ ...context, analysisId: "classic-async-test", reportModel: "gpt-6-luna" });
   assert.ok(queuedReport?.report.classic_career);
+  assert.equal(queuedReport.model, "gpt-6-luna");
   assert.deepEqual(queued, ["free", "diagnostics", "directions", "repair"]);
   assert.equal(calls.length, syncCalls);
 });

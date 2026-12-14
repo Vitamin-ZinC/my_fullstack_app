@@ -13,6 +13,7 @@ import { calculateGiftedTrialEnd, calculateTrialDaysLeft } from "../services/adm
 import { getAdminBusinessReport } from "../services/adminReports.js";
 import { getAdminTrafficReport } from "../services/webTraffic.js";
 import { createDemoAccessCode, listDemoAccessCodes, setDemoAccessCodeActive } from "../services/demoAccess.js";
+import { CLASSIC_DIAGNOSTIC_MODEL_SETTING, classicDiagnosticModelSettingSchema } from "../services/reportModel.js";
 
 const jsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
   z.union([
@@ -428,6 +429,9 @@ export async function adminRoutes(app: FastifyInstance) {
     const body = settingSchema.parse(request.body);
     if (params.key === REPORT_FORMAT_SETTING && !z.enum(REPORT_FORMAT_MODES).safeParse(body.value).success) {
       return reply.code(400).send({ error: "Invalid report format mode" });
+    }
+    if (params.key === CLASSIC_DIAGNOSTIC_MODEL_SETTING && !classicDiagnosticModelSettingSchema.safeParse(body.value).success) {
+      return reply.code(400).send({ error: "Invalid classic diagnostic model setting" });
     }
     if (params.key === ALMA_JOB_PILOT_SETTING && body.value !== "" && !normalizePilotReferralCode(body.value)) {
       return reply.code(400).send({ error: "Invalid referral code for the report pilot" });

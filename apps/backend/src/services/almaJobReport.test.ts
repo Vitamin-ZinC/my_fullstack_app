@@ -56,7 +56,8 @@ function draft() {
 }
 
 function premiumFixture() {
-  const value = draft();
+  const legacy = draft();
+  const value = { ...legacy, roles: legacy.roles.map(({ quote: _quote, ...role }) => role) };
   for (const [index, role] of value.roles.entries()) {
     role.why += " Look for an equivalent assignment in a vacancy and compare what the team expects to see. Ask a practitioner how that requirement shows up during a normal week.";
     role.firstCheck += " Use a public example for the exercise and ask a reviewer to point out the clearest decision it supports.";
@@ -78,16 +79,20 @@ test("V4 keeps longer prose and publishes full detail for all five roles without
   value.final_insight = "If you can explain each decision in the sample and a reviewer can follow the same steps without your help, try a real brief. Otherwise, write down the hardest step, revise that part of the exercise, and ask the same reviewer to check what changed next week.";
   value.weeks.forEach(week => { week.outcome += " Write down what you attempted, which constraints you could confirm, and the decision that the exercise supports. Keep the notes with the work sample so that another person can read them and repeat the exercise without asking you to explain each step."; });
   const parsed = parseAlmaJobDraft(value, evidence, "en", 4);
-  assert.equal(parsed.promptRevision, 5);
+  assert.equal(parsed.promptRevision, 6);
   assert.equal(parsed.final_insight, value.final_insight);
   assert.ok(parsed.career_action.length > 800);
   assert.equal(parsed.roles[4].why, value.roles[4].why);
   assert.equal(parsed.roles[4].firstCheck, value.roles[4].firstCheck);
   assert.equal(parsed.roleDetails?.[4].typicalTask, value.roleDetails[4].typicalTask);
   assert.deepEqual(parsed.roleDetails?.map(role => role.roleId), roleIds);
+  assert.ok(parsed.roles.every(role => role.quote === null));
   assert.deepEqual(readAlmaJobReport(parsed, 4), parsed);
-  const firstFiveRoleRevision = { ...parseAlmaJobDraft(premiumFixture(), evidence, "en", 4), promptRevision: 4 };
-  assert.deepEqual(readAlmaJobReport(firstFiveRoleRevision, 4), firstFiveRoleRevision);
+  const savedFiveRoleReport = {
+    ...parseAlmaJobDraft(premiumFixture(), evidence, "en", 4), promptRevision: 5,
+    roles: parsed.roles.map(role => ({ ...role, quote: draft().roles.find(item => item.roleId === role.roleId)!.quote }))
+  };
+  assert.deepEqual(readAlmaJobReport(savedFiveRoleReport, 4), savedFiveRoleReport);
 
   const saved = { ...parseAlmaJobDraft(draft(), evidence, "en"), formatVersion: 4 as const };
   assert.deepEqual(readAlmaJobReport(saved, 4), saved);
@@ -155,6 +160,26 @@ test("pilot portrait accepts only visible characteristics, not person-level judg
   assert.equal(readAlmaJobPortrait({ framing: null, lighting: null, visibility: null }), null);
 });
 
+test("V4 uses visible activity cues and measured speech without requiring a quote", () => {
+  const photo = { framing: null, lighting: "shadow", visibility: "clear", careerCues: ["art_materials", "art_materials"] };
+  assert.equal(readAlmaJobPortrait(photo), null);
+  assert.equal(readAlmaJobPortrait({ ...photo, careerCues: ["looks_like_a_manager"] }, true), null);
+  assert.equal(readAlmaJobPortrait({ framing: null, lighting: null, visibility: null, careerCues: [] }, true), null);
+  const portrait = readAlmaJobPortrait(photo, true)!;
+  assert.deepEqual(portrait.careerCues, ["art_materials"]);
+  const recording = { medianPauseMs: 650 };
+  const messages = buildAlmaJobMessages("ru", evidence, 4, { recording, portrait });
+  const payload = JSON.parse(messages.userContent);
+  assert.deepEqual(payload.statements, evidence);
+  assert.deepEqual(payload.recording, recording);
+  assert.deepEqual(payload.portrait, portrait);
+  assert.match(messages.systemPrompt, /Never quote, transcribe, or paraphrase/);
+  assert.match(messages.systemPrompt, /Ignore face shape, expression, framing and lighting when choosing roles/);
+  assert.doesNotMatch(messages.systemPrompt, /Set quote to an exact contiguous excerpt/);
+  assert.equal(JSON.parse(buildAlmaJobMessages("ru", evidence, 3, { recording, portrait }).userContent).portrait, undefined);
+  assert.ok(parseAlmaJobDraft(premiumFixture(), [], "ru", 4));
+});
+
 test("pilot audio only exposes measured, usable recording values", () => {
   const acoustics = { speechSeconds: 21, pauses: { status: "usable", medianMs: 650 },
     pitch: { status: "limited", rangeSemitones: 2 },
@@ -217,6 +242,7 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   t.after(() => { prisma.promptTemplate.findFirst = original; });
   const calls: string[] = [];
   let rejectPortrait = false;
+  let expectPremiumPhoto = false;
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const request = new Request(url, options);
     assert.equal(new URL(request.url).hostname, "gateway.example.invalid");
@@ -226,13 +252,20 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
       : content.includes("Assess only visible presentation") ? "portrait" : "legacy";
     calls.push(kind);
     if (kind === "pilot" || kind === "premium") assert.doesNotMatch(content, /image_url|data:image/);
-    if (kind === "premium") assert.match(content, /ORKEN Premium/);
+    if (kind === "premium") {
+      assert.match(content, /ORKEN Premium/);
+      if (expectPremiumPhoto) assert.match(content, /art_materials/);
+      else assert.doesNotMatch(content, /art_materials/);
+    }
     if (kind === "portrait") {
       assert.match(content, /data:image\/jpeg;base64,/);
       assert.ok(!content.includes(evidence[0]));
       if (rejectPortrait) return Response.json({ error: "Synthetic provider failure" }, { status: 500 });
     }
-    const payload = kind === "premium" ? premiumFixture() : kind === "pilot" ? draft() : kind === "portrait" ? { framing: "tight", lighting: "shadow", visibility: "clear" }
+    const payload = kind === "premium" ? premiumFixture() : kind === "pilot" ? draft() : kind === "portrait" ? {
+      framing: "tight", lighting: "shadow", visibility: "clear",
+      ...(content.includes("careerCues") ? { careerCues: ["art_materials"] } : {})
+    }
       : buildFallbackFreeReport(buildFallbackReport(answers, "en"), "en");
     return Response.json({ id: "synthetic", object: "chat.completion", created: 1, model: body.model,
       choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(payload) }, finish_reason: "stop" }] });
@@ -261,7 +294,8 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   const premium = await generateOpenAiReport({ ...context, analysisId: "premium-fixture", reportFormatVersion: 4 });
   assert.ok(premium && "formatVersion" in premium.report);
   assert.equal(premium.report.formatVersion, 4);
-  assert.equal(premium.report.promptRevision, 5);
+  assert.equal(premium.report.promptRevision, 6);
+  assert.equal(premium.report.portrait, undefined);
   assert.deepEqual(premium.report.roleDetails?.map(role => role.roleId), roleIds);
   assert.deepEqual(calls.sort(), ["free", "portrait", "premium"]);
   assert.equal(premium.report.roles.length, 5);
@@ -272,4 +306,12 @@ test("V3 isolates portrait evidence from career generation and tolerates a faile
   assert.equal(readPremiumReport(premium.report, "en", 3), null);
   assert.equal(readPremiumReport(generated.report, "en", 4), null);
   assert.equal(readPremiumReport(premium.report, "en", 1), null);
+  rejectPortrait = false;
+  expectPremiumPhoto = true;
+  calls.length = 0;
+  const premiumWithPhoto = await generateOpenAiReport({ ...context, analysisId: "premium-fixture-photo", reportFormatVersion: 4 });
+  assert.ok(premiumWithPhoto && "formatVersion" in premiumWithPhoto.report);
+  assert.deepEqual(premiumWithPhoto.report.portrait?.careerCues, ["art_materials"]);
+  assert.deepEqual(readPremiumReport(premiumWithPhoto.report, "en", 4), premiumWithPhoto.report);
+  assert.ok(calls.indexOf("portrait") < calls.indexOf("premium"));
 });

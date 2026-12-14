@@ -43,9 +43,11 @@ function fixture(dense = false) {
   };
   if (dense) {
     report.formatVersion = 4;
-    report.promptRevision = 4;
+    report.promptRevision = 6;
     report.recording.loudnessRangeDb = 4.7;
+    report.portrait.careerCues = ["art_materials"];
     report.roles.forEach(role => {
+      role.quote = null;
       role.why += " Сравните условия работы в разных организациях.";
       role.firstCheck += " Запишите результат и одну вещь для доработки.";
     });
@@ -97,18 +99,20 @@ for (const dense of [false, true]) {
     await expect(pilot.getByRole("heading", { name: "Как звучит запись" })).toBeVisible();
     await expect(pilot.getByRole("heading", { name: "Как лицо выглядит в кадре" })).toBeVisible();
     await expect(pilot.getByText("Часть лица в тени", { exact: true })).toBeVisible();
+    await expect(pilot.getByText("художественные материалы", { exact: true })).toHaveCount(dense ? 1 : 0);
     await expect(pilot.getByText("124 слов/мин", { exact: true })).toBeVisible();
     await expect(pilot.getByText("0,65 с", { exact: true })).toBeVisible();
     await expect(pilot.getByText("Перепад громкости", { exact: true })).toHaveCount(dense ? 1 : 0);
     await expect(pilot.getByText("Практический риск", { exact: true })).toHaveCount(dense ? 5 : 2);
-    await expect(pilot.getByText("Почему стоит проверить", { exact: true })).toHaveCount(4);
+    await expect(pilot.getByText("Почему стоит проверить", { exact: true })).toHaveCount(dense ? 5 : 4);
+    await expect(pilot.getByText("Из вашего рассказа", { exact: true })).toHaveCount(dense ? 0 : 4);
     await expect(pilot.getByTestId("pilot-plan-focus")).toContainText("Графический дизайнер");
     const sectionIds = await pilot.locator("section > h2").evaluateAll(nodes => nodes.map(node => node.id));
     expect(sectionIds).toEqual(["pilot-media", "pilot-ikigai", "pilot-roles", "pilot-risks", "pilot-plan"]);
     await expect(pilot.locator("#pilot-risks + ul > li")).toHaveCount(dense ? 3 : 2);
     await expect(pilot.getByRole("table").locator("tbody tr")).toHaveCount(4);
     await expect(pilot.getByText("Дни 22–30")).toBeVisible();
-    await expect(pilot.getByText("Я люблю рисовать акварелью")).toBeVisible();
+    await expect(pilot.getByText("Я люблю рисовать акварелью")).toHaveCount(dense ? 0 : 1);
     await expect(pilot.getByRole("link", { name: "Открыть Навигатор" })).toHaveAttribute("href", "/habits?from=ikigai&analysisId=pilot-fixture");
     await expect(pilot.getByText(/O\*NET|\d+%/)).toHaveCount(0);
     await page.evaluate(() => { window.print = () => { window.printRequested = true; }; });
@@ -126,6 +130,7 @@ for (const dense of [false, true]) {
     await expect(zones).toBeHidden();
     await expect(details.getByText(report.ikigai.intersection)).toBeVisible();
     await expect(details.getByText(report.ikigai.income)).toBeVisible();
+    await expect(pilot.getByText("художественные материалы", { exact: true })).toHaveCount(dense ? 1 : 0);
     await expect(page.getByTestId("save-report-pdf-button")).toBeHidden();
     await expect(pilot.getByRole("link", { name: "Открыть Навигатор" })).toBeHidden();
     await expect(page.getByRole("region", { name: "Настройки аналитики" })).toBeHidden();

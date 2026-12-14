@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { AudioSignalAnalysis } from "@levelup/contracts";
+import { prisma } from "../lib/prisma.js";
+import type { VoiceSignalMetrics } from "./audioMetrics.js";
 import {
+  buildReportPromptMessages,
   defaultReportPromptTemplates,
   HABIT_NAVIGATOR_SYSTEM_PROMPT_KEY,
   REPORT_FREE_SYSTEM_PROMPT_KEY,
@@ -38,7 +42,7 @@ test("default report prompts expose strengthened version numbers", () => {
     .filter((prompt) => prompt.key.startsWith("ikigai.report.full."))
     .map((prompt) => prompt.version);
 
-  assert.deepEqual(new Set(freeVersions), new Set([8]));
+  assert.deepEqual(new Set(freeVersions), new Set([9]));
   assert.deepEqual(new Set(fullVersions), new Set([13]));
 });
 
@@ -69,6 +73,42 @@ test("free default prompt requires engaging result and paid-report preview", () 
   assert.match(user.content, /next 24 hours/);
   assert.match(user.content, /Итоговое аналитическое заключение/);
   assert.match(user.content, /does not expose the full premium/);
+});
+
+test("free report requires a testable new finding instead of quoting the transcript", () => {
+  const system = defaultReportPromptTemplates.find((prompt) => prompt.key === REPORT_FREE_SYSTEM_PROMPT_KEY)!;
+  const user = defaultReportPromptTemplates.find((prompt) => prompt.key === REPORT_FREE_USER_PROMPT_KEY)!;
+  assert.match(system.content, /Synthesize the spoken topics, clearly visible objects linked to an activity, and measured speech delivery/);
+  assert.match(system.content, /Do not quote or retell/);
+  assert.match(system.content, /career direction as a hypothesis/);
+  assert.match(user.content, /Do not recap the story or quote it/);
+  assert.match(user.content, /Start key_insight with one concrete test/);
+  assert.match(user.content, /Omit a media-based claim if it is not supported or not useful/);
+  assert.doesNotMatch(system.content + user.content, /evidence anchors/);
+});
+
+test("free report passes reliable measurements only and keeps the photo presence separate", async t => {
+  const original = prisma.promptTemplate.findFirst;
+  prisma.promptTemplate.findFirst = t.mock.fn(async () => null) as unknown as typeof original;
+  t.after(() => { prisma.promptTemplate.findFirst = original; });
+  const context = {
+    analysisId: "synthetic",
+    locale: "en",
+    answers: { love: [], good_at: [], paid_for: [], world_needs: [], clientMetrics: { voiceDurationSeconds: 30 } }
+  };
+  const transcript = "I compared three designs and prepared a short presentation.";
+  const missing = await buildReportPromptMessages(context, "FREE", transcript, null, false);
+  assert.match(missing.userPrompt, /Measured acoustic metrics: \{\}/);
+  assert.match(missing.userPrompt, /Photo input included: no/);
+  const acoustics = { speechSeconds: 20, pauses: { status: "usable", medianMs: 650 },
+    pitch: { status: "limited", rangeSemitones: 2 },
+    loudness: { status: "unavailable", rangeDb: null } } as AudioSignalAnalysis;
+  const metrics = { acoustics, quality: "good", speechRateWpm: 120 } as VoiceSignalMetrics;
+  const available = await buildReportPromptMessages(context, "FREE", transcript, metrics, true);
+  assert.match(available.userPrompt, /Measured acoustic metrics: \{"speechRateWpm":120,"medianPauseMs":650\}/);
+  assert.match(available.userPrompt, /Photo input included: yes/);
+  assert.match(available.userPrompt, /I compared three designs/);
+  assert.doesNotMatch(available.userPrompt, /"pitchRangeSemitones":/);
 });
 
 test("premium default prompt requires safe profiling lens and Russian personalization", () => {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Printer } from "lucide-react";
 import { useId, useState } from "react";
-import { ALMA_JOB_REPORT_VERSION, type AlmaJobReport as Report, type UiLocale } from "@levelup/contracts";
+import { ALMA_JOB_REPORT_VERSION, PREMIUM_SYNTHESIS_REVISION, type AlmaJobReport as Report, type UiLocale } from "@levelup/contracts";
 import { IkigaiPremiumMap, type IkigaiZoneId } from "@/components/IkigaiPremiumMap";
 import styles from "./AlmaJobReport.module.css";
 
@@ -18,6 +18,7 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
 }) {
   const en = locale === "en";
   const pilot = report.formatVersion === ALMA_JOB_REPORT_VERSION;
+  const synthesis = !pilot && report.promptRevision >= PREMIUM_SYNTHESIS_REVISION;
   const labels = en
     ? { title: "Career roadmap", print: "Save PDF", path: "Your first direction", roles: "Five roles to explore", risks: "Key risks", plan: "30-day plan",
         reasoning: "Why now", action: "Actions", outcome: "Outcome", week: "Week", days: "Days", min: "min", check: "First check",
@@ -67,7 +68,7 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
         <p className={styles.kicker}>{labels.path}</p>
         <h3>{report.profession}</h3>
         <p>{report.summary}</p>
-        <p className={styles.note}>{labels.note}</p>
+        <p className={styles.note}>{synthesis ? (en ? "Treat these roles as starting points. Try the work before making a decision." : "Это варианты для проверки. Попробуйте рабочую задачу, прежде чем выбирать направление.") : labels.note}</p>
       </div>
       <ol className={styles.roles}>
         {report.roles.map((role, index) => {
@@ -76,10 +77,10 @@ export function AlmaJobReport({ report, locale, navigatorHref, children }: {
             <span className={styles.ordinal} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
             <div className={styles.roleBody}>
               <h3>{role.title}</h3>
-              {role.quote
+              {!synthesis && (role.quote
                 ? <div className={styles.quote}><span>{labels.speech}</span><q>{role.quote}</q></div>
-                : <p className={styles.tag}>{labels.exploratory}</p>}
-              <p className={styles.reason}><strong>{role.quote ? (en ? "Why explore it" : "Почему стоит проверить") : (en ? "What makes it worth a try" : "Что здесь стоит попробовать")}</strong> {role.why}</p>
+                : <p className={styles.tag}>{labels.exploratory}</p>)}
+              <p className={styles.reason}><strong>{synthesis || role.quote ? (en ? "Why explore it" : "Почему стоит проверить") : (en ? "What makes it worth a try" : "Что здесь стоит попробовать")}</strong> {role.why}</p>
               {detail && <dl className={styles.roleDetails} data-testid="pilot-role-details">
                 <div><dt>{en ? "Typical task" : "Типичная задача"}</dt><dd>{detail.typicalTask}</dd></div>
                 <div><dt>{en ? "What to verify" : "Что нужно проверить"}</dt><dd>{detail.gap}</dd></div>
@@ -208,6 +209,9 @@ function PilotPortrait({ value, locale }: { value: NonNullable<Report["portrait"
     : { even: "Лицо освещено равномерно", shadow: "Часть лица в тени", backlit: "Яркий свет находится за лицом" };
   const visibility = en ? { clear: "The face is clearly visible", partly_obscured: "Part of the face is obscured" }
     : { clear: "Лицо хорошо видно", partly_obscured: "Часть лица закрыта" };
+  const cues = en
+    ? { art_materials: "art materials", musical_instrument: "a musical instrument", recording_equipment: "recording equipment", presentation_materials: "presentation materials", workbench_tools: "workbench tools", sports_equipment: "sports equipment" }
+    : { art_materials: "художественные материалы", musical_instrument: "музыкальный инструмент", recording_equipment: "оборудование для записи", presentation_materials: "материалы для презентации", workbench_tools: "рабочие инструменты", sports_equipment: "спортивный инвентарь" };
   const items = [
     value.framing && {
       label: en ? "Framing" : "Крупность кадра", value: framing[value.framing],
@@ -228,7 +232,10 @@ function PilotPortrait({ value, locale }: { value: NonNullable<Report["portrait"
       ...(value.visibility === "partly_obscured" ? {
         tip: en ? "For a profile, try a frame in which the whole face is visible." : "Для профиля попробуйте кадр, в котором лицо видно целиком."
       } : {})
-    }
+    },
+    value.careerCues?.length ? {
+      label: en ? "Objects in the frame" : "Предметы в кадре", value: value.careerCues.map(cue => cues[cue]).join(", ")
+    } : null
   ];
   return <section aria-labelledby="pilot-portrait">
     <h3 id="pilot-portrait">{en ? "How the face appears in the frame" : "Как лицо выглядит в кадре"}</h3>

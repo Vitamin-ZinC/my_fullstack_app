@@ -16,6 +16,14 @@ revision 5, this also applies to the summary, Ikigai, risks, plan and final
 decision. Saved V4 revision 3 reports retain their original two detailed roles. No fit
 percentages, automatic trial, new prices or payment changes.
 
+V4 prompt revision 6 treats transcript themes and clearly visible
+activity-related equipment as career context, not proof of skills. Validated
+recording metrics and photo presentation can inform communication exercises.
+The career completion receives structured photo observations, not the image.
+New V4 roles have no quotes; saved V4 and V3 quotes remain intact. The free
+report defaults (revision 9) also ask for a new finding and an immediate test
+instead of retelling the transcript.
+
 Deploy all services first, then select **V4: ORKEN Premium** in Report format
 (`report_format_mode=premium`). This setting affects only new analyses.
 Do not rewrite existing records. V1/V2 and the V3 admin/pilot paths still work.

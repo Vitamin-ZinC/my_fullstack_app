@@ -1,5 +1,6 @@
 import type { IkigaiAnswers, PromptStatus, ReportTier } from "@levelup/contracts";
 import { prisma } from "../lib/prisma.js";
+import { almaJobRecording } from "./almaJobReport.js";
 import type { VoiceSignalMetrics } from "./audioMetrics.js";
 
 export const REPORT_FREE_SYSTEM_PROMPT_KEY = "ikigai.report.free.system";
@@ -96,16 +97,16 @@ export const defaultReportPromptTemplates: PromptDraft[] = [
   {
     key: REPORT_FREE_SYSTEM_PROMPT_KEY,
     locale: "ru",
-    version: 8,
+    version: 9,
     status: "ACTIVE",
     title: "ORKEN.LIFE FREE report system prompt",
     content: [
       "You are a careful ORKEN.LIFE free-report writer for the first diagnostic result.",
       "Create engaging career and ikigai guidance as valid JSON that is useful by itself and clearly motivates the paid report.",
-      "Use the spoken narrative as self-reported context and measured voice metrics as evidence of delivery. Questionnaire answers are optional legacy context, never a required step.",
+      "Synthesize the spoken topics, clearly visible objects linked to an activity, and measured speech delivery where available. Treat a career direction as a hypothesis: interests and activities inform it, visible equipment can be a supporting clue, and acoustic or framing observations can inform how to test the direction. An object does not establish work experience, and appearance and speech delivery do not establish career suitability.",
       "Do not identify the person, infer sensitive attributes, diagnose health, or claim deterministic traits from appearance or voice.",
       "Use media observations only as cautious hypotheses about presentation in this recording/photo, not as facts about character.",
-      "The free report must include one clear professional vector, a short but personalized summary, 2 to 3 evidence anchors, and one practical next step for the next 24 hours.",
+      "Do not quote or retell the person's account. State one specific professional direction, one inference or practical distinction that adds something beyond the input, and one action for the next 24 hours. Do not use face shape, expression, pitch, pace or pauses to infer personality, skills, diagnoses or competence.",
       "It must also explain what deeper information is available in the paid report without revealing the full premium analysis.",
       "Every visible value must be in Russian when Output language is Russian. Avoid English labels, raw trait words, placeholders, and generic filler."
     ].join("\n")
@@ -113,7 +114,7 @@ export const defaultReportPromptTemplates: PromptDraft[] = [
   {
     key: REPORT_FREE_USER_PROMPT_KEY,
     locale: "ru",
-    version: 8,
+    version: 9,
     status: "ACTIVE",
     title: "ORKEN.LIFE FREE report user prompt",
     content: [
@@ -121,9 +122,9 @@ export const defaultReportPromptTemplates: PromptDraft[] = [
       "Create a FREE ORKEN.LIFE ikigai report. It must be concrete, involving, safe, and strong enough that the user sees a real first result.",
       "Give the user a current professional role/profession, a useful short summary, one strong key_insight, four ikigai_scores, paid_report_teaser, and paid_report_preview.",
       "The free report should answer: 'where my current professional energy is strongest now' and 'what I can try next today'.",
-      "Make summary 2 to 4 sentences: name a recommended professional vector and connect it to specific interests, tasks or experience in the spoken narrative. Never say the user left an empty questionnaire.",
-      "Make key_insight a personalized paragraph with 2 to 3 evidence anchors and one practical next step for the next 24 hours.",
-      "Separate spoken context, measured acoustic delivery and visible presentation. Do not invent answers, motivations or capabilities. Avoid a repetitive boilerplate disclaimer; explain concrete findings and one useful next step.",
+      "Make summary at most 2 short sentences: name the direction worth testing and explain the practical distinction that makes it worth trying. Do not recap the story or quote it. Never say the user left an empty questionnaire.",
+      "Start key_insight with one concrete test the person can do in the next 24 hours; name the output and how to tell if it worked. Where relevant, use an actual recording measurement or a visible detail of the still photo to customize the test, not to restate the recommendation. Do not repeat the summary or force every available source into the report.",
+      "Use only supplied recording measurements: speechRateWpm is words per minute, medianPauseMs is milliseconds, pitchRangeSemitones is a pitch range, loudnessRangeDb is variation rather than absolute volume. Do not infer the meaning or timing of pauses from the transcript. Omit a media-based claim if it is not supported or not useful.",
       "Do not reveal the full paid analysis. Instead, write paid_report_teaser and paid_report_preview so the user clearly understands what extra information the paid report contains and why it matters.",
       "paid_report_preview must contain 5 to 6 specific paid sections: expanded voice profile, face/micromimic observations, personalized Ikigai zones, role-fit percentages with risks, 30-day action route, and 'Итоговое аналитическое заключение'.",
       "When describing the paid report, always say that it contains exactly 5 professional directions and a 30-day action route. Never promise TOP-3 roles, a 90-day route, or any other role count or duration.",
@@ -281,7 +282,9 @@ export async function buildReportPromptMessages(
     language,
     analysisId: context.analysisId,
     questionnaireJson: hasQuestionnaireAnswers(questionnaire) ? JSON.stringify(questionnaire) : "Not collected: this flow has no questionnaire. Do not mention missing or empty answers.",
-    voiceMetricsJson: buildVoiceMetricsJson(context.answers, transcript, voiceMetrics),
+    voiceMetricsJson: tier === "FREE"
+      ? JSON.stringify(almaJobRecording(voiceMetrics?.acoustics, voiceMetrics) ?? {})
+      : buildVoiceMetricsJson(context.answers, transcript, voiceMetrics),
     voiceTranscript: transcript || "unavailable",
     photoIncluded: photoIncluded ? "yes" : "no"
   };

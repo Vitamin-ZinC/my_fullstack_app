@@ -194,7 +194,8 @@ test("classic V1 adds only the three structured sections, preserves stored repor
   const original = prisma.promptTemplate.findFirst;
   prisma.promptTemplate.findFirst = t.mock.fn(async () => null) as unknown as typeof original;
   t.after(() => { prisma.promptTemplate.findFirst = original; });
-  const legacy = buildFallbackReport(answers, "en");
+  const legacy = readPremiumReport(buildFallbackReport(answers, "en"), "en", 1);
+  assert.ok(legacy && "top_roles" in legacy);
   const fallback = { ...legacy, ...buildFallbackFreeReport(legacy, "en") };
   const { roles, roleDetails, weeks, risks, plan } = premiumFixture();
   const calls: string[] = [];
@@ -236,6 +237,43 @@ test("classic V1 adds only the three structured sections, preserves stored repor
   assert.ok(recovered?.report.top_roles.length === 5);
   assert.equal(recovered.report.classic_career, undefined);
   assert.ok(calls.includes("legacy"));
+
+  const { env } = await import("../env.js");
+  const previousAsync = env.OPENAI_ASYNC_REPORTS_ENABLED;
+  env.OPENAI_ASYNC_REPORTS_ENABLED = true;
+  t.after(() => { env.OPENAI_ASYNC_REPORTS_ENABLED = previousAsync; });
+  const jobs = new Map<string, unknown>();
+  const queued: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    const request = new Request(url, options);
+    const endpoint = new URL(request.url);
+    assert.equal(endpoint.hostname, "gateway.example.invalid");
+    if (request.method === "GET") {
+      const job = jobs.get(endpoint.pathname.split("/").at(-1)!);
+      assert.ok(job);
+      return Response.json({ status: "succeeded", response: job });
+    }
+    assert.match(endpoint.pathname, /\/chat\/completions\/async$/);
+    const body = await request.json() as { messages: unknown; model: string };
+    const content = JSON.stringify(body.messages);
+    const kind = content.includes("You repair report-generation JSON") ? "repair"
+      : content.includes("ikigai_full_classic_synthesis") ? "directions"
+        : content.includes("ikigai_full_diagnostics") ? "diagnostics" : "free";
+    queued.push(kind);
+    if (kind === "repair") assert.match(request.headers.get("idempotency-key")!, /classic_synthesis_repair_1/);
+    const data = kind === "repair"
+      ? { ikigai_zones: fallback.ikigai_zones, final_insight: fallback.final_insight, classic_career: { roles, roleDetails, weeks, risks, plan } }
+      : kind === "directions" ? {} : fallback;
+    const jobId = `synthetic-${queued.length}`;
+    jobs.set(jobId, { id: jobId, object: "chat.completion", created: 1, model: body.model,
+      choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(data) }, finish_reason: "stop" }] });
+    return Response.json({ job_id: jobId });
+  });
+  const syncCalls = calls.length;
+  const queuedReport = await generateOpenAiReport({ ...context, analysisId: "classic-async-test" });
+  assert.ok(queuedReport?.report.classic_career);
+  assert.deepEqual(queued, ["free", "diagnostics", "directions", "repair"]);
+  assert.equal(calls.length, syncCalls);
 });
 
 test("pilot audio only exposes measured, usable recording values", () => {

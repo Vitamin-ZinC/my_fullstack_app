@@ -37,7 +37,9 @@ roles, risks and the 30-day plan are replaced when the worker saves validated
 `classic_career` sections. A legacy V1 report lacks that property and keeps
 its original layout. V2 previews and saved V3/V4 reports are unaffected.
 A failed structured completion uses the existing classic directions pipeline
-so the diagnostic can still finish.
+so the diagnostic can still finish. The upgraded V1 generates the free,
+diagnostic and career segments in order and repairs JSON through the async
+gateway when enabled, rather than adding synchronous requests under load.
 
 ## Enable or preview
 

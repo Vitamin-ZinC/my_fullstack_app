@@ -24,6 +24,12 @@ test("async completion 504 is retryable but does not fall back to sync report ge
   assert.equal(shouldFallbackToSyncCompletionAfterAsyncError(message), false);
 });
 
+test("bare async 429 is retried in the queue, not sent to synchronous generation", () => {
+  const message = "OpenAI-compatible async completion failed with 429:";
+  assert.equal(isRetryableAsyncCompletionError(message), true);
+  assert.equal(shouldFallbackToSyncCompletionAfterAsyncError(message), false);
+});
+
 test("unsupported async endpoint can fall back to sync report generation", () => {
   const message = "OpenAI-compatible async completion failed with 404: /chat/completions/async not found";
 

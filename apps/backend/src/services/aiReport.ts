@@ -561,8 +561,10 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   const transcript = transcription?.text ?? null;
   const locale = normalizeUiLocale(context.locale);
   const enhanceClassic = context.enhanceClassic && context.reportFormatVersion !== 2;
+  const structuredClassic = context.reportFormatVersion === 1 && context.structuredClassicCareer;
   const useCompatibleAsync = env.OPENAI_ASYNC_REPORTS_ENABLED && supportsCompatibleAsyncCompletions();
-  reportProgress(context, 42, "Формируем разделы отчёта параллельно...", "Generating report sections in parallel...");
+  reportProgress(context, 42, structuredClassic ? "Формируем разделы отчёта..." : "Формируем разделы отчёта параллельно...",
+    structuredClassic ? "Generating report sections..." : "Generating report sections in parallel...");
 
   let generationProgress = 42;
   let completedParts = 0;
@@ -657,7 +659,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   let diagnosticsCompletion: CompletionResult<ReportDiagnostics & Pick<ReportFull, "section_actions">>;
   let directionsCompletion: CompletionResult<ClassicDirections>;
   const generateDirections = async (): Promise<CompletionResult<ClassicDirections>> => {
-    if (context.reportFormatVersion === 1 && context.structuredClassicCareer) {
+    if (structuredClassic) {
       try {
         return await createReportCompletion({
           context, tier: "FULL", transcript, voiceMetrics, photoInput,
@@ -704,9 +706,10 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   };
   let diagnosticsParseAttempt = 0;
   try {
-    const [free, diagnostics, directions] = await Promise.allSettled([
-      runFree(),
-      runPart("Анализ лица и голоса готов...", "Voice and face analysis completed...", () => createReportCompletion({
+    const freeJob = runFree();
+    const diagnosticsJob = runPart("Анализ лица и голоса готов...", "Voice and face analysis completed...", async () => {
+      if (structuredClassic) await freeJob;
+      return createReportCompletion({
         context,
         tier: "FULL",
         transcript,
@@ -726,9 +729,13 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
             : normalizeDiagnosticsValue(parsed, normalizeUiLocale(context.locale));
           return enhanceClassic && isRecord(parsed) ? { ...diagnostics, section_actions: readSectionActions(parsed.section_actions) } : diagnostics;
         }
-      })),
-      runPart("Профессиональные направления готовы...", "Career directions completed...", generateDirections)
-    ]);
+      });
+    });
+    const directionsJob = runPart("Профессиональные направления готовы...", "Career directions completed...", async () => {
+      if (structuredClassic) await diagnosticsJob;
+      return generateDirections();
+    });
+    const [free, diagnostics, directions] = await Promise.allSettled([freeJob, diagnosticsJob, directionsJob]);
     // Let in-flight parts finish before the worker records a terminal status.
     if (free.status === "rejected") throw free.reason;
     if (diagnostics.status === "rejected") throw diagnostics.reason;
@@ -1414,7 +1421,9 @@ async function requestReportJsonRepair(
   invalidContent: string,
   validationError: string,
   responseFormat: ResponseFormat | null,
-  input: Awaited<ReturnType<typeof buildCompletionInput>>
+  input: Awaited<ReturnType<typeof buildCompletionInput>>,
+  attempt: number,
+  queuedRepairTokens?: number
 ) {
   const repairMessages: ChatCompletionMessageParam[] = [
     {
@@ -1441,16 +1450,16 @@ async function requestReportJsonRepair(
     }
   ];
 
-  const response = await createChatCompletionWithJsonMode(
-    openai,
-    withCompatibleGenerationControls({
-      model: env.OPENAI_MODEL,
-      temperature: 0,
-      max_tokens: getRepairMaxTokens(),
-      messages: repairMessages
-    }),
-    responseFormat
-  );
+  const params = withCompatibleGenerationControls({
+    model: env.OPENAI_MODEL,
+    temperature: 0,
+    max_tokens: queuedRepairTokens === undefined ? getRepairMaxTokens() : Math.min(env.OPENAI_MAX_OUTPUT_TOKENS, queuedRepairTokens),
+    messages: repairMessages
+  });
+  const response = queuedRepairTokens === undefined
+    ? await createChatCompletionWithJsonMode(openai, params, responseFormat)
+    : await createAsyncChatCompletion(params, responseFormat, buildAsyncIdempotencyKey(
+        input, `${schemaName}_repair_${attempt}`, input.userContent.some(part => part.type === "image_url"), params));
 
   const message = response.choices?.[0]?.message;
   if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused JSON repair: ${message.refusal}`);
@@ -1467,6 +1476,7 @@ async function createReportCompletion<TReport>(request: ReportCompletionRequest<
     request.photoInput,
     request.segmentInstruction
   );
+  const queuedRepair = request.useAsync && request.context.reportFormatVersion === 1 && request.context.structuredClassicCareer;
   return requestReportCompletion(
     input,
     Boolean(request.photoInput),
@@ -1479,7 +1489,8 @@ async function createReportCompletion<TReport>(request: ReportCompletionRequest<
       const report = request.parseReport(content);
       assertPhotoEvidence(report, Boolean(request.photoInput));
       return report;
-    }
+    },
+    queuedRepair ? request.maxTokens ?? getReportMaxTokens(request.tier) : undefined
   );
 }
 
@@ -1491,7 +1502,8 @@ async function requestReportCompletion<TReport>(
   jsonSchema: Record<string, unknown>,
   useAsync: boolean,
   maxTokens: number | undefined,
-  parseReport: (content: string) => TReport
+  parseReport: (content: string) => TReport,
+  queuedRepairTokens?: number
 ): Promise<CompletionResult<TReport>> {
   const openai = getOpenAiClient();
   if (!openai) throw new Error("OpenAI-compatible client is not configured");
@@ -1534,7 +1546,8 @@ async function requestReportCompletion<TReport>(
       message.content,
       responseFormat,
       parseReport,
-      input
+      input,
+      queuedRepairTokens
     );
 
     return {
@@ -1565,7 +1578,8 @@ async function parseReportWithRepair<TReport>(
   content: string,
   responseFormat: ResponseFormat | null,
   parseReport: (content: string) => TReport,
-  input: Awaited<ReturnType<typeof buildCompletionInput>>
+  input: Awaited<ReturnType<typeof buildCompletionInput>>,
+  queuedRepairTokens?: number
 ) {
   let candidate = content;
   let lastError: unknown = null;
@@ -1585,7 +1599,9 @@ async function parseReportWithRepair<TReport>(
         candidate,
         error instanceof Error ? error.message : String(error),
         responseFormat,
-        input
+        input,
+        attempt + 1,
+        queuedRepairTokens
       );
     }
   }

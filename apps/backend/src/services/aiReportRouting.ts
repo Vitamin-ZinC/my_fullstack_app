@@ -1,5 +1,5 @@
 export function isRetryableAsyncCompletionError(message: string) {
-  return /provider_unavailable|temporar|overload|rate.?limit|gateway|invalid json|expected .* after property value|unterminated string|bad control character|timed? ?out|timeout|502|503|504/i.test(message)
+  return /provider_unavailable|temporar|overload|rate.?limit|gateway|invalid json|expected .* after property value|unterminated string|bad control character|timed? ?out|timeout|\b429\b|502|503|504/i.test(message)
     || shouldFallbackToSyncCompletionAfterAsyncError(message);
 }
 

@@ -45,8 +45,11 @@ The admin setting `report_classic_model` accepts
 `{"model":"MiniMax-M3","activeFrom":"<UTC ISO timestamp>"}`, the same object
 with `"gpt-6-luna"`, or `null`.
 When set, only V1 diagnostics created at or after the cutoff use the selected
-model for free and premium generation and JSON repair. A gateway response
-from another model is rejected. The global chat model, audio
+primary model for free and premium generation and JSON repair. The other
+approved model is used once for a failed section on eligible errors. API Gate
+may route requests between these two models; other responses are rejected.
+Completion telemetry records the requested and actual models for each section.
+The global chat model, audio
 transcription, Telegram, V2/V3/V4 generation and existing reports are unchanged.
 Use `null` to stop the override without redeploying.
 

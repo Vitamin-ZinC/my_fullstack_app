@@ -245,6 +245,7 @@ test("classic V1 adds only the three structured sections, preserves stored repor
   t.after(() => { env.OPENAI_ASYNC_REPORTS_ENABLED = previousAsync; });
   const jobs = new Map<string, unknown>();
   const queued: string[] = [];
+  let testModelFallbacks = false;
   t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
     const request = new Request(url, options);
     const endpoint = new URL(request.url);
@@ -256,21 +257,26 @@ test("classic V1 adds only the three structured sections, preserves stored repor
     }
     assert.match(endpoint.pathname, /\/chat\/completions\/async$/);
     const body = await request.json() as { messages: unknown; model: string; reasoning_effort?: string; max_completion_tokens?: number };
-    assert.equal(body.model, "gpt-6-luna");
-    assert.equal(body.reasoning_effort, "none");
-    assert.ok(body.max_completion_tokens);
-    for (const legacyParameter of ["max_tokens", "temperature", "thinking"]) assert.ok(!(legacyParameter in body));
     const content = JSON.stringify(body.messages);
     const kind = content.includes("You repair report-generation JSON") ? "repair"
       : content.includes("ikigai_full_classic_synthesis") ? "directions"
         : content.includes("ikigai_full_diagnostics") ? "diagnostics" : "free";
+    if (!testModelFallbacks) assert.equal(body.model, "gpt-6-luna");
+    if (body.model === "gpt-6-luna") {
+      assert.equal(body.reasoning_effort, "none");
+      assert.ok(body.max_completion_tokens);
+      for (const legacyParameter of ["max_tokens", "temperature", "thinking"]) assert.ok(!(legacyParameter in body));
+    }
     queued.push(kind);
     if (kind === "repair") assert.match(request.headers.get("idempotency-key")!, /classic_synthesis_repair_1/);
     const data = kind === "repair"
       ? { ikigai_zones: fallback.ikigai_zones, final_insight: fallback.final_insight, classic_career: { roles, roleDetails, weeks, risks, plan } }
       : kind === "directions" ? {} : fallback;
     const jobId = `synthetic-${queued.length}`;
-    jobs.set(jobId, { id: jobId, object: "chat.completion", created: 1, model: body.model,
+    const responseModel = testModelFallbacks && body.model === "MiniMax-M3"
+      ? kind === "free" ? "gpt-6-luna" : kind === "diagnostics" ? "unapproved-model" : body.model
+      : body.model;
+    jobs.set(jobId, { id: jobId, object: "chat.completion", created: 1, model: responseModel,
       choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(data) }, finish_reason: "stop" }] });
     return Response.json({ job_id: jobId });
   });
@@ -280,6 +286,20 @@ test("classic V1 adds only the three structured sections, preserves stored repor
   assert.equal(queuedReport.model, "gpt-6-luna");
   assert.deepEqual(queued, ["free", "diagnostics", "directions", "repair"]);
   assert.equal(calls.length, syncCalls);
+
+  testModelFallbacks = true;
+  queued.length = 0;
+  const withFallback = await generateOpenAiReport({ ...context, analysisId: "classic-fallback-model-test", reportModel: "MiniMax-M3" });
+  assert.ok(withFallback?.report.classic_career);
+  assert.equal(withFallback.model, "gpt-6-luna + MiniMax-M3");
+  assert.deepEqual(queued, ["free", "diagnostics", "diagnostics", "directions", "repair"]);
+  const free = withFallback.telemetry.find(part => part.part === "free");
+  const diagnostics = withFallback.telemetry.find(part => part.part === "full_diagnostics");
+  assert.equal(free?.requestedModel, "MiniMax-M3");
+  assert.equal(free?.responseModel, "gpt-6-luna");
+  assert.equal(diagnostics?.initialModel, "MiniMax-M3");
+  assert.equal(diagnostics?.requestedModel, "gpt-6-luna");
+  assert.equal(diagnostics?.responseModel, "gpt-6-luna");
 });
 
 test("pilot audio only exposes measured, usable recording values", () => {

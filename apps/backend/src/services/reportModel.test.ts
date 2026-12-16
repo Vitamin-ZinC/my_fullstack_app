@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertClassicDiagnosticResponseModel, GPT_6_LUNA, MINIMAX_M3, selectClassicDiagnosticModel } from "./reportModel.js";
+import { GPT_6_LUNA, MINIMAX_M3, resolveClassicDiagnosticResponseModel, selectClassicDiagnosticModel, withClassicDiagnosticFallback } from "./reportModel.js";
 
 test("Approved models activate only for classic diagnostics created at or after the configured cutoff", () => {
   const activeFrom = "2026-12-14T16:00:00.000Z";
@@ -18,12 +18,31 @@ test("Approved models activate only for classic diagnostics created at or after 
   }
 });
 
-test("Explicit model overrides reject substitutions or missing gateway model metadata", () => {
-  assert.doesNotThrow(() => assertClassicDiagnosticResponseModel(MINIMAX_M3, MINIMAX_M3));
-  assert.doesNotThrow(() => assertClassicDiagnosticResponseModel(GPT_6_LUNA, "gpt-6-luna-2026-12-01"));
-  assert.throws(() => assertClassicDiagnosticResponseModel(GPT_6_LUNA, MINIMAX_M3), /requested GPT-6 Luna/);
-  for (const actual of [GPT_6_LUNA, "MiniMax-M3.1-Flash", undefined]) {
-    assert.throws(() => assertClassicDiagnosticResponseModel(MINIMAX_M3, actual), /requested MiniMax-M3/);
+test("Gateway can fall back between the two approved models, but cannot substitute another model", () => {
+  assert.equal(resolveClassicDiagnosticResponseModel(MINIMAX_M3, MINIMAX_M3), MINIMAX_M3);
+  assert.equal(resolveClassicDiagnosticResponseModel(MINIMAX_M3, "gpt-6-luna-2026-12-01"), GPT_6_LUNA);
+  assert.equal(resolveClassicDiagnosticResponseModel(GPT_6_LUNA, MINIMAX_M3), MINIMAX_M3);
+  for (const actual of ["gpt-4o-mini", "MiniMax-M3.1-Flash", undefined]) {
+    assert.throws(() => resolveClassicDiagnosticResponseModel(MINIMAX_M3, actual), /approved classic diagnostic model/);
   }
-  assert.doesNotThrow(() => assertClassicDiagnosticResponseModel("gpt-4o-mini", undefined));
+  assert.equal(resolveClassicDiagnosticResponseModel("gpt-4o-mini", undefined), undefined);
+});
+
+test("Explicit fallback runs once and does not retry gateway-wide limits or in-flight jobs", async () => {
+  const requested: unknown[] = [];
+  assert.equal(await withClassicDiagnosticFallback(MINIMAX_M3, async model => {
+    requested.push(model);
+    if (model === MINIMAX_M3) throw new Error("OpenAI-compatible async completion failed with 503");
+    return model;
+  }), GPT_6_LUNA);
+  assert.deepEqual(requested, [MINIMAX_M3, GPT_6_LUNA]);
+
+  for (const message of ["429 TPM limit exceeded", "OpenAI-compatible async completion qa timed out after 90000ms", "gateway refused report generation", "401 authentication failed"]) {
+    const calls: unknown[] = [];
+    await assert.rejects(withClassicDiagnosticFallback(MINIMAX_M3, async model => {
+      calls.push(model);
+      throw new Error(message);
+    }), { message });
+    assert.deepEqual(calls, [MINIMAX_M3]);
+  }
 });

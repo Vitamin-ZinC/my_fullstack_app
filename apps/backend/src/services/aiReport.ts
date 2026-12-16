@@ -12,7 +12,7 @@ import { env } from "../env.js";
 import { readMediaAssetBuffer } from "./media.js";
 import { inlineReportPhoto, assertReportPhotoReady, assertPhotoEvidence, redactPhotoPayload } from "./reportPhoto.js";
 import { buildReportPromptMessages } from "./reportPrompts.js";
-import { assertClassicDiagnosticResponseModel, GPT_6_LUNA, type ClassicDiagnosticModel } from "./reportModel.js";
+import { GPT_6_LUNA, resolveClassicDiagnosticResponseModel, withClassicDiagnosticFallback, type ClassicDiagnosticModel } from "./reportModel.js";
 import { analyzeAudioMetrics, type AudioTranscription, type VoiceSignalMetrics } from "./audioMetrics.js";
 import { audioSignalSchema } from "./audioSignalSchema.js";
 import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
@@ -47,6 +47,10 @@ type ReportContext = {
 
 export type ReportCompletionTelemetry = {
   part: string;
+  initialModel?: ClassicDiagnosticModel;
+  requestedModel?: ClassicDiagnosticModel;
+  responseModel?: ClassicDiagnosticModel;
+  repairModels?: ClassicDiagnosticModel[];
   requestedTransport: "async" | "sync";
   durationMs: number;
   finishReason: string | null;
@@ -839,7 +843,9 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   return {
     reportFree: freeCompletion.report,
     report,
-    model: context.reportModel ?? env.OPENAI_MODEL,
+    model: context.reportModel
+      ? [...new Set(telemetry.flatMap(part => [part.responseModel, ...(part.repairModels ?? [])]).filter(Boolean))].join(" + ") || context.reportModel
+      : env.OPENAI_MODEL,
     promptVersion,
     promptVersions: {
       free: freeCompletion.promptVersion,
@@ -1474,12 +1480,12 @@ async function requestReportJsonRepair(
     ? await createChatCompletionWithJsonMode(openai, params, responseFormat)
     : await createAsyncChatCompletion(params, responseFormat, buildAsyncIdempotencyKey(
         input, `${schemaName}_repair_${attempt}`, input.userContent.some(part => part.type === "image_url"), params));
-  assertClassicDiagnosticResponseModel(params.model, response.model);
+  const model = resolveClassicDiagnosticResponseModel(params.model, response.model);
 
   const message = response.choices?.[0]?.message;
   if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused JSON repair: ${message.refusal}`);
   if (!message?.content) throw new Error("OpenAI-compatible gateway returned an empty JSON repair");
-  return message.content;
+  return { content: message.content, model };
 }
 
 async function createReportCompletion<TReport>(request: ReportCompletionRequest<TReport>): Promise<CompletionResult<TReport>> {
@@ -1538,11 +1544,11 @@ async function requestReportCompletion<TReport>(
     }
   ];
 
-  try {
+  const complete = async (requestedModel: ClassicDiagnosticModel | undefined): Promise<CompletionResult<TReport>> => {
     const responseFormat = buildResponseFormat(schemaName, jsonSchema);
 
     const params = withCompatibleGenerationControls({
-      model: input.model ?? env.OPENAI_MODEL,
+      model: requestedModel ?? env.OPENAI_MODEL,
       temperature: 0.25,
       max_tokens: Math.min(env.OPENAI_MAX_OUTPUT_TOKENS, maxTokens ?? getReportMaxTokens(input.tier)),
       messages
@@ -1550,7 +1556,7 @@ async function requestReportCompletion<TReport>(
     const response = useAsync
       ? await createChatCompletionWithAsyncFallback(openai, params, responseFormat, buildAsyncIdempotencyKey(input, schemaName, photoInputUsed, params))
       : await createChatCompletionWithJsonMode(openai, params, responseFormat);
-    assertClassicDiagnosticResponseModel(params.model, response.model);
+    const responseModel = resolveClassicDiagnosticResponseModel(params.model, response.model);
 
     const message = response.choices?.[0]?.message;
     if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused report generation: ${message.refusal}`);
@@ -1562,7 +1568,7 @@ async function requestReportCompletion<TReport>(
       message.content,
       responseFormat,
       parseReport,
-      input,
+      { ...input, model: requestedModel },
       queuedRepairTokens
     );
 
@@ -1572,6 +1578,7 @@ async function requestReportCompletion<TReport>(
       promptVersion: input.promptVersion,
       telemetry: {
         part,
+        ...(requestedModel ? { initialModel: input.model, requestedModel, responseModel, repairModels: parsed.repairModels } : {}),
         requestedTransport: useAsync ? "async" : "sync",
         durationMs: Date.now() - startedAt,
         finishReason: response.choices?.[0]?.finish_reason ? String(response.choices[0].finish_reason) : null,
@@ -1581,6 +1588,9 @@ async function requestReportCompletion<TReport>(
         repairAttempts: parsed.repairAttempts
       }
     };
+  };
+  try {
+    return await withClassicDiagnosticFallback(input.model, complete);
   } catch (error) {
     const message = redactPhotoPayload(error instanceof Error ? error.message : String(error));
     throw new Error(`OpenAI-compatible report generation failed: ${message.slice(0, 240)}`);
@@ -1599,16 +1609,18 @@ async function parseReportWithRepair<TReport>(
 ) {
   let candidate = content;
   let lastError: unknown = null;
+  const repairModels: ClassicDiagnosticModel[] = [];
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       return {
         report: parseReport(candidate),
-        repairAttempts: attempt
+        repairAttempts: attempt,
+        repairModels
       };
     } catch (error) {
       lastError = error;
       if (attempt >= 2) break;
-      candidate = await requestReportJsonRepair(
+      const repaired = await requestReportJsonRepair(
         openai,
         schemaName,
         jsonSchema,
@@ -1619,6 +1631,8 @@ async function parseReportWithRepair<TReport>(
         attempt + 1,
         queuedRepairTokens
       );
+      candidate = repaired.content;
+      if (repaired.model) repairModels.push(repaired.model);
     }
   }
 

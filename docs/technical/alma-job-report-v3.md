@@ -42,9 +42,11 @@ diagnostic and career segments in order and repairs JSON through the async
 gateway when enabled, rather than adding synchronous requests under load.
 
 The admin setting `report_classic_model` accepts
-`{"model":"gpt-6-luna","activeFrom":"<UTC ISO timestamp>"}` or `null`.
-When set, only V1 diagnostics created at or after the cutoff use Luna for
-free and premium generation and JSON repair. The global chat model, audio
+`{"model":"MiniMax-M3","activeFrom":"<UTC ISO timestamp>"}`, the same object
+with `"gpt-6-luna"`, or `null`.
+When set, only V1 diagnostics created at or after the cutoff use the selected
+model for free and premium generation and JSON repair. A gateway response
+from another model is rejected. The global chat model, audio
 transcription, Telegram, V2/V3/V4 generation and existing reports are unchanged.
 Use `null` to stop the override without redeploying.
 

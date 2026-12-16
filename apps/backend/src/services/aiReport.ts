@@ -12,7 +12,7 @@ import { env } from "../env.js";
 import { readMediaAssetBuffer } from "./media.js";
 import { inlineReportPhoto, assertReportPhotoReady, assertPhotoEvidence, redactPhotoPayload } from "./reportPhoto.js";
 import { buildReportPromptMessages } from "./reportPrompts.js";
-import { GPT_6_LUNA } from "./reportModel.js";
+import { assertClassicDiagnosticResponseModel, GPT_6_LUNA, type ClassicDiagnosticModel } from "./reportModel.js";
 import { analyzeAudioMetrics, type AudioTranscription, type VoiceSignalMetrics } from "./audioMetrics.js";
 import { audioSignalSchema } from "./audioSignalSchema.js";
 import { parseCompletionJson, parseGatewayJson } from "./completionJson.js";
@@ -39,7 +39,7 @@ type ReportContext = {
   reportFormatVersion?: number;
   enhanceClassic?: boolean;
   structuredClassicCareer?: boolean;
-  reportModel?: typeof GPT_6_LUNA;
+  reportModel?: ClassicDiagnosticModel;
   serialCompletions?: { spacingMs?: number; retryDelayMs?: number };
   completionAttemptNonce?: string;
   onProgress?: (event: { progress: number; stage: string; log: string }) => void;
@@ -1287,12 +1287,6 @@ function withCompatibleGenerationControls(params: ChatCompletionParams): Compati
   };
 }
 
-function assertLunaResponse(requested: string, response: ChatCompletion) {
-  if (requested === GPT_6_LUNA && response.model !== GPT_6_LUNA && !/^gpt-6-luna-\d{4}-\d{2}-\d{2}$/.test(response.model ?? "")) {
-    throw new Error("The gateway did not return the requested GPT-6 Luna model");
-  }
-}
-
 function buildAsyncIdempotencyKey(
   input: Awaited<ReturnType<typeof buildCompletionInput>>,
   schemaName: string,
@@ -1480,7 +1474,7 @@ async function requestReportJsonRepair(
     ? await createChatCompletionWithJsonMode(openai, params, responseFormat)
     : await createAsyncChatCompletion(params, responseFormat, buildAsyncIdempotencyKey(
         input, `${schemaName}_repair_${attempt}`, input.userContent.some(part => part.type === "image_url"), params));
-  assertLunaResponse(params.model, response);
+  assertClassicDiagnosticResponseModel(params.model, response.model);
 
   const message = response.choices?.[0]?.message;
   if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused JSON repair: ${message.refusal}`);
@@ -1556,7 +1550,7 @@ async function requestReportCompletion<TReport>(
     const response = useAsync
       ? await createChatCompletionWithAsyncFallback(openai, params, responseFormat, buildAsyncIdempotencyKey(input, schemaName, photoInputUsed, params))
       : await createChatCompletionWithJsonMode(openai, params, responseFormat);
-    assertLunaResponse(params.model, response);
+    assertClassicDiagnosticResponseModel(params.model, response.model);
 
     const message = response.choices?.[0]?.message;
     if (message?.refusal) throw new Error(`OpenAI-compatible gateway refused report generation: ${message.refusal}`);

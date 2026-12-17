@@ -143,7 +143,7 @@ export type FounderIntakeListResponse = {
 };
 
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = "ApiRequestError";
   }
@@ -163,14 +163,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const text = await res.text();
     let message = text || `API ${res.status}`;
+    let code: string | undefined;
     try {
-      const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
+      const parsed = JSON.parse(text) as { error?: unknown; message?: unknown; code?: unknown };
+      if (typeof parsed.code === "string") code = parsed.code;
       if (typeof parsed.error === "string") message = parsed.error;
       else if (typeof parsed.message === "string") message = parsed.message;
     } catch {
       // Keep the original response text when the API did not return JSON.
     }
-    throw new ApiRequestError(translateSystemText(message, getStoredLocale()), res.status);
+    throw new ApiRequestError(translateSystemText(message, getStoredLocale()), res.status, code);
   }
   return res.json();
 }
@@ -688,6 +690,7 @@ export const api = {
   getStatus: (analysisId: string) => request<AnalysisStatusResponse>(`/api/analyses/${analysisId}/status`),
   getFreeReport: (analysisId: string) => request<FreeReportResponse>(`/api/analyses/${analysisId}/report/free`),
   getFullReport: (analysisId: string) => request<FullReportResponse>(`/api/analyses/${analysisId}/report/full`),
+  retryFullReport: (analysisId: string) => request<{ status: "PENDING" | "DONE" }>(`/api/analyses/${analysisId}/report/full/retry`, { method: "POST", body: "{}" }),
   translateFreeReport: (analysisId: string, language: SupportedLocale, signal: AbortSignal) =>
     request<FreeReportResponse>(`/api/analyses/${analysisId}/report/free/translation`, {
       method: "POST", body: JSON.stringify({ language }), signal

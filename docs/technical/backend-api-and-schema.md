@@ -415,6 +415,17 @@ true). Collection additionally requires browser consent. See
 - `GET /api/analyses/:id/status`
 - `GET /api/analyses/:id/report/free`
 - `GET /api/analyses/:id/report/full`
+- `POST /api/analyses/:id/report/full/retry` - retry a failed generation with the same confirmed access.
+
+New diagnoses mark the premium tier as deferred when the production setting
+`deferred_premium_reports_enabled` is enabled. The free report is published
+independently. The worker polls for ready diagnoses with a succeeded payment
+(including promo and package credits) and enqueues an idempotent premium job.
+While waiting, the full-report API returns `PREMIUM_REPORT_PENDING`; after
+terminal failure it returns `PREMIUM_REPORT_FAILED`. Retry increments only the
+generation revision, not a payment or a package credit. Existing reports are
+not regenerated. Prepared audio evidence can be reused for one hour, then the
+worker uses the saved source uploads without asking the user to upload again.
 - `POST /api/analyses/:id/contact`
 - `GET /api/analyses/:id/stream`
 - `PUT /api/uploads/:key`

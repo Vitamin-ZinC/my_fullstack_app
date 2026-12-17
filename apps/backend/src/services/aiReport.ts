@@ -42,6 +42,7 @@ type ReportContext = {
   reportModel?: ClassicDiagnosticModel;
   serialCompletions?: { spacingMs?: number; retryDelayMs?: number };
   completionAttemptNonce?: string;
+  audioEvidence?: PreparedReportAudio;
   onProgress?: (event: { progress: number; stage: string; log: string }) => void;
 };
 
@@ -89,6 +90,17 @@ type CompletionResult<TReport> = {
   promptVersion: number;
   telemetry: ReportCompletionTelemetry;
 };
+
+export type PreparedReportAudio = { transcript: string | null; voiceMetrics: VoiceSignalMetrics | null };
+export type GeneratedFreeReport = {
+  report: ReportFree;
+  promptVersion: number;
+  model: string;
+  telemetry: ReportCompletionTelemetry[];
+  audioEvidence: PreparedReportAudio;
+};
+type SavedFreeReport = Pick<GeneratedFreeReport, "report" | "promptVersion">;
+type ReportGenerationMode = { kind: "both" } | { kind: "free" } | { kind: "premium"; free: SavedFreeReport };
 
 type OpenAiClient = NonNullable<ReturnType<typeof getOpenAiClient>>;
 type ResponseFormat = NonNullable<ChatCompletionCreateParamsNonStreaming["response_format"]>;
@@ -544,6 +556,27 @@ function reportProgress(context: ReportContext, progress: number, ru: string, en
 export function generateOpenAiReport(context: ReportContext & { reportFormatVersion?: 1 | 2 }): Promise<(GeneratedReport & { report: ReportFull }) | null>;
 export function generateOpenAiReport(context: ReportContext): Promise<GeneratedReport | null>;
 export async function generateOpenAiReport(context: ReportContext): Promise<GeneratedReport | null> {
+  const generated = await generateReportSections(context, { kind: "both" });
+  return generated && "reportFree" in generated ? generated : null;
+}
+
+export async function generateOpenAiFreeReport(context: ReportContext): Promise<GeneratedFreeReport | null> {
+  const generated = await generateReportSections(context, { kind: "free" });
+  return generated && "audioEvidence" in generated ? generated : null;
+}
+
+export async function generateOpenAiPremiumReport(context: ReportContext, free: SavedFreeReport): Promise<GeneratedReport | null> {
+  const generated = await generateReportSections(context, { kind: "premium", free });
+  return generated && "reportFree" in generated ? generated : null;
+}
+
+async function prepareReportAudio(asset: MediaAsset | null, answers: IkigaiAnswers): Promise<PreparedReportAudio> {
+  const transcription = await transcribeAudioAsset(asset).catch(() => null);
+  const voiceMetrics = await buildVoiceMetrics(asset, transcription, extractClientVoiceDuration(answers)).catch(() => null);
+  return { transcript: transcription?.text ?? null, voiceMetrics };
+}
+
+async function generateReportSections(context: ReportContext, mode: ReportGenerationMode): Promise<GeneratedReport | GeneratedFreeReport | null> {
   if (!hasOpenAiClient()) return null;
   if (context.serialCompletions) context = { ...context };
 
@@ -552,20 +585,14 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   const photoAsset = getAsset(context.mediaAssets, "PHOTO");
 
   reportProgress(context, 8, "Подготавливаем аудио и изображение...", "Preparing audio and image...");
-  let transcription: AudioTranscription | null = null;
-  try {
-    transcription = await transcribeAudioAsset(audioAsset);
-  } catch {
-    transcription = null;
-  }
-  reportProgress(context, 24, "Расшифровка голоса завершена...", "Voice transcription completed...");
-
-  const clientDurationSeconds = extractClientVoiceDuration(context.answers);
-  const [voiceMetrics, photoInput] = await Promise.all([
-    buildVoiceMetrics(audioAsset, transcription, clientDurationSeconds).catch(() => null),
+  const [audioEvidence, photoInput] = await Promise.all([
+    Promise.resolve(context.audioEvidence ?? prepareReportAudio(audioAsset, context.answers)).then(evidence => {
+      reportProgress(context, 24, "Расшифровка голоса завершена...", "Voice transcription completed...");
+      return evidence;
+    }),
     buildPhotoInput(photoAsset)
   ]);
-  const transcript = transcription?.text ?? null;
+  const { transcript, voiceMetrics } = audioEvidence;
   const locale = normalizeUiLocale(context.locale);
   const enhanceClassic = context.enhanceClassic && context.reportFormatVersion !== 2;
   const structuredClassic = context.reportFormatVersion === 1 && context.structuredClassicCareer;
@@ -576,6 +603,9 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   let generationProgress = 42;
   let completedParts = 0;
   const telemetry: ReportCompletionTelemetry[] = [];
+  const selectedModel = () => context.reportModel
+    ? [...new Set(telemetry.flatMap(part => [part.responseModel, ...(part.repairModels ?? [])]).filter(Boolean))].join(" + ") || context.reportModel
+    : env.OPENAI_MODEL;
   let serialTail = Promise.resolve();
   let serialFailure: unknown;
   let nextSerialStart = 0;
@@ -620,6 +650,15 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
     parseReport: content => normalizeFreeReportValue(parseCompletionJson(content), locale,
       [context.answers.love, context.answers.good_at, context.answers.paid_for, context.answers.world_needs].some(values => values.some(value => value.trim())))
   }));
+  if (mode.kind === "free") {
+    try {
+      const free = await runFree();
+      return { report: free.report, promptVersion: free.promptVersion, model: selectedModel(), telemetry, audioEvidence };
+    } finally { clearInterval(heartbeat); }
+  }
+  const getFree = (): Promise<SavedFreeReport & { photoInputUsed: boolean }> => mode.kind === "premium"
+    ? Promise.resolve({ ...mode.free, photoInputUsed: Boolean(photoInput) })
+    : runFree();
   const roadmapVersion = context.reportFormatVersion;
   if (isCareerRoadmapVersion(roadmapVersion)) {
     try {
@@ -642,7 +681,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
         content => parseAlmaJobDraft(parseCompletionJson(content), evidence, locale, roadmapVersion));
       };
       const [free, pilot, portrait] = await Promise.allSettled([
-        runFree(),
+        getFree(),
         runPart("Карьерный отчёт готов...", "Career report completed...", generateRoadmap),
         portraitPromise
       ]);
@@ -662,7 +701,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
     } finally { clearInterval(heartbeat); }
   }
 
-  let freeCompletion: CompletionResult<ReportFree>;
+  let freeCompletion: Awaited<ReturnType<typeof getFree>>;
   let diagnosticsCompletion: CompletionResult<ReportDiagnostics & Pick<ReportFull, "section_actions">>;
   let directionsCompletion: CompletionResult<ClassicDirections>;
   const generateDirections = async (): Promise<CompletionResult<ClassicDirections>> => {
@@ -713,7 +752,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   };
   let diagnosticsParseAttempt = 0;
   try {
-    const freeJob = runFree();
+    const freeJob = getFree();
     const diagnosticsJob = runPart("Анализ лица и голоса готов...", "Voice and face analysis completed...", async () => {
       if (structuredClassic) await freeJob;
       return createReportCompletion({
@@ -843,9 +882,7 @@ export async function generateOpenAiReport(context: ReportContext): Promise<Gene
   return {
     reportFree: freeCompletion.report,
     report,
-    model: context.reportModel
-      ? [...new Set(telemetry.flatMap(part => [part.responseModel, ...(part.repairModels ?? [])]).filter(Boolean))].join(" + ") || context.reportModel
-      : env.OPENAI_MODEL,
+    model: selectedModel(),
     promptVersion,
     promptVersions: {
       free: freeCompletion.promptVersion,

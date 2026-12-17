@@ -189,7 +189,7 @@ test("V4 uses visible activity cues and measured speech without requiring a quot
 
 test("classic V1 adds only the three structured sections, preserves stored reports and falls back on a provider failure", async t => {
   const { prisma } = await import("../lib/prisma.js");
-  const { generateOpenAiReport, readPremiumReport } = await import("./aiReport.js");
+  const { generateOpenAiFreeReport, generateOpenAiPremiumReport, generateOpenAiReport, readPremiumReport } = await import("./aiReport.js");
   const { buildFallbackReport, buildFallbackFreeReport } = await import("./report.js");
   const original = prisma.promptTemplate.findFirst;
   prisma.promptTemplate.findFirst = t.mock.fn(async () => null) as unknown as typeof original;
@@ -300,6 +300,18 @@ test("classic V1 adds only the three structured sections, preserves stored repor
   assert.equal(diagnostics?.initialModel, "MiniMax-M3");
   assert.equal(diagnostics?.requestedModel, "gpt-6-luna");
   assert.equal(diagnostics?.responseModel, "gpt-6-luna");
+
+  testModelFallbacks = false;
+  queued.length = 0;
+  const deferredContext = { ...context, analysisId: "classic-deferred-test", reportModel: "gpt-6-luna" as const };
+  const publishedFree = await generateOpenAiFreeReport(deferredContext);
+  assert.ok(publishedFree?.report.summary);
+  assert.deepEqual(queued, ["free"]);
+  queued.length = 0;
+  const unlocked = await generateOpenAiPremiumReport({ ...deferredContext, audioEvidence: publishedFree.audioEvidence }, publishedFree);
+  assert.ok(unlocked && "top_roles" in unlocked.report && unlocked.report.classic_career);
+  assert.deepEqual(unlocked.reportFree, publishedFree.report);
+  assert.deepEqual(queued, ["diagnostics", "directions", "repair"]);
 });
 
 test("pilot audio only exposes measured, usable recording values", () => {

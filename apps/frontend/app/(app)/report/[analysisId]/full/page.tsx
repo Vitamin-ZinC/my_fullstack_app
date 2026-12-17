@@ -33,6 +33,9 @@ export default function FullReportPage() {
   const en = locale === "en";
   const [habitConfig, setHabitConfig] = useState<HabitConfigResponse | null>(null);
   const [error, setError] = useState("");
+  const [reportState, setReportState] = useState<"loading" | "payment" | "confirming" | "generating" | "failed" | "error">("loading");
+  const [reload, setReload] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   const visibleToc = marketRoles && !careerPath ? text.toc.map((label, index) => index === 4 ? (en ? "Established roles" : "Реальные профессии") : label) : text.toc;
   const visibleSections = text.sections;
 
@@ -40,18 +43,37 @@ export default function FullReportPage() {
     restoreSessionFromUrl();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const returningFromGate = new URLSearchParams(window.location.search).get("payment") === "processing";
+    const params = new URLSearchParams(window.location.search);
+    const returningFromCheckout = params.get("payment") === "processing" || params.has("session_id");
     const deadline = Date.now() + 45_000;
     const loadReport = () => {
       api.getFullReport(analysisId)
         .then((result) => { if (!cancelled) setPremium(result.reportFull); })
         .catch((reason) => {
           if (cancelled) return;
-          if (returningFromGate && reason instanceof ApiRequestError && reason.status === 402 && Date.now() < deadline) {
-            timer = setTimeout(loadReport, 2000);
-            return;
+          if (reason instanceof ApiRequestError) {
+            if (reason.status === 402) {
+              if (returningFromCheckout) {
+                setReportState("confirming");
+                if (Date.now() < deadline) timer = setTimeout(loadReport, 2000);
+                return;
+              }
+              setReportState("payment");
+              setError(reason.message);
+              return;
+            }
+            if (reason.code === "PREMIUM_REPORT_PENDING") {
+              setReportState("generating");
+              timer = setTimeout(loadReport, 5000);
+              return;
+            }
+            if (reason.code === "PREMIUM_REPORT_FAILED") {
+              setReportState("failed");
+              return;
+            }
           }
           setError(reason instanceof Error ? reason.message : uiText("Не удалось загрузить отчет"));
+          setReportState("error");
         });
     };
     loadReport();
@@ -62,17 +84,43 @@ export default function FullReportPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [analysisId]);
+  }, [analysisId, reload]);
 
-  if (error) {
+  const refresh = () => {
+    setError("");
+    setReportState("loading");
+    setReload(value => value + 1);
+  };
+  const retry = async () => {
+    setRetrying(true);
+    setError("");
+    try { await api.retryFullReport(analysisId); refresh(); }
+    catch {
+      setError(en ? "Could not start the retry. Please try again." : "Не удалось запустить повторную попытку. Попробуйте ещё раз.");
+    } finally { setRetrying(false); }
+  };
+  if (!premium) {
     return (
-      <article className="stack">
-        <div>
+      <article className="flow-inner stack" data-testid="full-report-status" data-status={reportState}>
+        <div role="status" aria-live="polite">
           <div className="eyebrow">{text.eyebrow}</div>
-          <h1 className="ub">{text.needsPayment}</h1>
-          <p className="muted">{error}</p>
+          <h1 className="ub">{reportState === "payment" ? text.needsPayment
+            : reportState === "confirming" ? (en ? "Waiting for payment confirmation" : "Ждём подтверждения оплаты")
+            : reportState === "generating" ? (en ? "Preparing your full report" : "Готовим полный отчёт")
+              : reportState === "failed" ? (en ? "The report could not be generated" : "Не удалось собрать полный отчёт")
+                : reportState === "error" ? (en ? "Could not load the report" : "Не удалось открыть отчёт") : text.loading}</h1>
+          {reportState === "generating" && <p className="muted">{en
+            ? "This can take a few minutes. You can close this page and return from your account."
+            : "Это может занять несколько минут. Можно закрыть страницу и вернуться к отчёту из кабинета."}</p>}
+          {reportState === "failed" && <p className="muted">{en
+            ? "Your access and uploads are saved. Retry without paying or uploading again."
+            : "Доступ и материалы сохранены. Повторно платить или загружать файлы не нужно."}</p>}
+          {error && <p className="muted">{error}</p>}
         </div>
-        <Link className="button" href={`/pay/${analysisId}`}>{text.pay}</Link>
+        {reportState === "payment" && <Link className="button" href={`/pay/${analysisId}`}>{text.pay}</Link>}
+        {reportState === "failed" && <button className="button" disabled={retrying} onClick={retry}>{en ? "Retry generation" : "Повторить генерацию"}</button>}
+        {(reportState === "error" || reportState === "confirming") && <button className="button" onClick={refresh}>{en ? "Check status" : "Проверить статус"}</button>}
+        {(reportState === "generating" || reportState === "failed") && <Link className="button secondary" href="/account">{en ? "Open account" : "Открыть кабинет"}</Link>}
       </article>
     );
   }

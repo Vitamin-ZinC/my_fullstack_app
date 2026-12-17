@@ -11,16 +11,27 @@ import { sendDueTelegramReminders } from "../services/telegramBot.js";
 import { processTelegramCommunityUpdate, sendDueTelegramCommunityPosts, type TelegramCommunityUpdate } from "../services/telegramCommunityBot.js";
 import { retryPartnerCoreEvents } from "../services/partnerCore.js";
 import { resolveClassicDiagnosticModel } from "../services/reportModel.js";
+import { publishDeferredFreeReport, startPremiumReportWorker } from "./deferredReports.js";
 
 export const worker = new Worker("analysis", async (job) => {
   const { analysisId } = job.data as { analysisId: string };
-  await prisma.analysis.update({ where: { id: analysisId }, data: { status: "PROCESSING" } });
-  await emitProgress(analysisId, { progress: 5, log: "Analysis worker started", stage: "processing" });
-
   const analysis = await prisma.analysis.findUniqueOrThrow({
     where: { id: analysisId },
     include: { mediaAssets: true }
   });
+  if (analysis.premiumReportStatus && analysis.status === "DONE") return;
+  await prisma.analysis.update({ where: { id: analysisId }, data: { status: "PROCESSING" } });
+  await emitProgress(analysisId, { progress: 5, log: "Analysis worker started", stage: "processing" });
+  if (analysis.premiumReportStatus) {
+    let progress = Promise.resolve();
+    try {
+      await publishDeferredFreeReport(analysis, event => {
+        progress = progress.then(() => emitProgress(analysisId, event)).catch(() => undefined);
+      }, `free-${job.id}-${job.attemptsMade}`);
+    } finally { await progress; }
+    await emitProgress(analysisId, { status: "DONE", progress: 100, log: "Report is ready" });
+    return;
+  }
   const answers = analysis.ikigaiAnswers as any;
   const allowFallbackReport = analysis.reportFormatVersion === 1 && allowSampleReport(env.NODE_ENV, env.DEV_TOOLS_ENABLED, env.AI_REPORT_FALLBACK_ENABLED);
   const fallback = allowFallbackReport ? buildFallbackReport(answers, normalizeUiLocale(analysis.locale)) : null;
@@ -178,6 +189,8 @@ export const worker = new Worker("analysis", async (job) => {
   connection: redis,
   concurrency: env.ANALYSIS_WORKER_CONCURRENCY
 });
+
+export const premiumWorker = startPremiumReportWorker();
 
 export const telegramCommunityWorker = new Worker("telegram-community", async (job) => {
   await processTelegramCommunityUpdate(job.data as TelegramCommunityUpdate);

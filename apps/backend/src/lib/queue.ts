@@ -16,6 +16,16 @@ export const analysisQueue = new Queue("analysis", {
   }
 });
 
+export const premiumReportQueue = new Queue("premium-report", {
+  connection: redis,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: { type: "exponential", delay: 5000 },
+    removeOnComplete: 100,
+    removeOnFail: 500
+  }
+});
+
 export const telegramCommunityQueue = new Queue("telegram-community", {
   connection: redis,
   defaultJobOptions: {

@@ -27,6 +27,7 @@ import { isCareerRoadmapVersion, normalizeUiLocale } from "@levelup/contracts";
 import { recordTrafficConversion, recordTrafficReportPaid } from "../services/webTraffic.js";
 import { handleReferralSignup } from "../services/partnerCore.js";
 import { resolveNewReportFormat } from "../services/reportFormat.js";
+import { deferredPremiumEnabled, resetFailedPremiumReport } from "../services/premiumReportQueue.js";
 
 const ikigaiAnswersSchema = z.object({
   love: z.array(z.string()),
@@ -71,12 +72,14 @@ export async function analysisRoutes(app: FastifyInstance) {
       referralCode: body.pilotReferralCode,
       preview: body.reportPreview
     });
+    const deferPremium = env.NODE_ENV !== "production" || await deferredPremiumEnabled();
     const analysis = await prisma.analysis.create({
       data: {
         sessionId: session.id,
         userId: session.userId,
         locale,
         reportFormatVersion,
+        ...(deferPremium ? { premiumReportStatus: "PENDING" } : {}),
         audioConsentAt: consentedAt,
         audioKey: media.audioKey,
         photoKey: media.photoKey,
@@ -124,6 +127,10 @@ export async function analysisRoutes(app: FastifyInstance) {
         code: "MEDIA_CONSENT_REQUIRED"
       });
     }
+    const deferredJobId = access.analysis.premiumReportStatus ? `free-${params.id}` : undefined;
+    if (deferredJobId && (access.analysis.status === "DONE" || access.analysis.status === "PROCESSING")) {
+      return { status: access.analysis.status === "DONE" ? "done" : "queued", jobId: deferredJobId };
+    }
     const answersWithMetrics = body.clientMetrics
       ? { ...body.ikigaiAnswers, clientMetrics: body.clientMetrics }
       : body.ikigaiAnswers;
@@ -147,15 +154,25 @@ export async function analysisRoutes(app: FastifyInstance) {
     }
     const mediaStatus = await verifyRequiredMedia(params.id);
     if (!mediaStatus.ok) return reply.code(409).send({ error: mediaStatus.reason });
-    const job = await analysisQueue.add("generate-report", { analysisId: params.id });
-    await prisma.analysis.update({
-      where: { id: params.id },
-      data: {
-        ikigaiAnswers: answersWithMetrics,
-        status: "QUEUED",
-        jobId: job.id
-      }
-    });
+    if (deferredJobId) {
+      await prisma.analysis.updateMany({
+        where: { id: params.id, status: { in: ["PENDING", "FAILED"] } },
+        data: { ikigaiAnswers: answersWithMetrics, status: "QUEUED", jobId: deferredJobId }
+      });
+    }
+    const existing = deferredJobId ? await analysisQueue.getJob(deferredJobId) : undefined;
+    if (existing && await existing.isFailed()) {
+      await existing.retry().catch(async error => {
+        if (await existing.isFailed()) throw error;
+      });
+    }
+    const job = existing ?? await analysisQueue.add("generate-report", { analysisId: params.id }, deferredJobId ? { jobId: deferredJobId } : undefined);
+    if (!deferredJobId) {
+      await prisma.analysis.update({
+        where: { id: params.id },
+        data: { ikigaiAnswers: answersWithMetrics, status: "QUEUED", jobId: job.id }
+      });
+    }
     await prisma.analyticsEvent.create({
       data: {
         name: "questionnaire_completed",
@@ -296,6 +313,12 @@ export async function analysisRoutes(app: FastifyInstance) {
     if (!access) return;
     const analysis = access.analysis;
     if (analysis.payment?.status !== "SUCCEEDED") return reply.code(402).send({ error: "Payment required" });
+    if (!analysis.reportFull && analysis.premiumReportStatus === "FAILED") {
+      return reply.code(409).send({ error: "Premium report generation failed", code: "PREMIUM_REPORT_FAILED" });
+    }
+    if (!analysis.reportFull && (analysis.premiumReportStatus === "PENDING" || analysis.premiumReportStatus === "PROCESSING")) {
+      return reply.code(409).send({ error: "Premium report is being generated", code: "PREMIUM_REPORT_PENDING" });
+    }
     if (!analysis.reportFull) return reply.code(409).send({ error: "Full report is not available" });
     await recordTrafficReportPaid(request, analysis.id, analysis.payment);
     const reportFull = readPremiumReport(analysis.reportFull, normalizeUiLocale(analysis.locale), analysis.reportFormatVersion);
@@ -313,6 +336,22 @@ export async function analysisRoutes(app: FastifyInstance) {
     });
     const reportMeta = await buildReportGenerationMeta(params.id, analysis.locale);
     return { reportFull, reportMeta };
+  });
+
+  app.post("/api/analyses/:id/report/full/retry", async (request, reply) => {
+    const { id } = z.object({ id: z.string() }).parse(request.params);
+    const access = await requireAnalysisAccess(request, reply, id);
+    if (!access) return;
+    const { analysis } = access;
+    if (analysis.payment?.status !== "SUCCEEDED") return reply.code(402).send({ error: "Payment required" });
+    if (analysis.reportFull) return { status: "DONE" };
+    if (!analysis.premiumReportStatus || analysis.status !== "DONE") {
+      return reply.code(409).send({ error: "Full report is not available" });
+    }
+    if (analysis.premiumReportStatus === "FAILED") {
+      await resetFailedPremiumReport(id, analysis.premiumReportRevision);
+    }
+    return { status: "PENDING" };
   });
 
   app.post("/api/analyses/:id/contact", async (request, reply) => {

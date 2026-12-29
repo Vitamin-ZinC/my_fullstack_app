@@ -12,28 +12,47 @@ export function useCoachJournal(relationshipId: string | undefined, showInsights
 
   useEffect(() => {
     if (!relationshipId) return;
-    let allowed: Snapshot["allowed"];
-    let watchdog: ReturnType<typeof setTimeout>;
+    let active = true;
+    let allowed: Snapshot["allowed"] = null;
+    let request: AbortController | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const update = (next: Snapshot["allowed"]) => {
       if (allowed === next) return;
       allowed = next;
       setLoaded(null);
       setSnapshot({ relationshipId, allowed });
     };
-    update(null);
-    const source = coachApi.journalStream(relationshipId);
-    source.onmessage = ({ data }) => {
+    setSnapshot(null);
+    setLoaded(null);
+    const watch = async () => {
+      if (!active) return;
+      const controller = new AbortController();
+      request = controller;
+      const timeout = setTimeout(() => controller.abort(), 12_000);
+      const previous = allowed;
       try {
-        const event = JSON.parse(data);
-        update(typeof event?.allowed === "boolean" ? event.allowed : null);
-      } catch { update(null); }
-      clearTimeout(watchdog);
-      watchdog = setTimeout(() => update(null), 12_000);
+        const response = await coachApi.journalAccess(relationshipId, previous, controller.signal);
+        if (!active) return;
+        if (controller.signal.aborted || typeof response?.allowed !== "boolean") throw new Error("Missing journal access state");
+        update(response.allowed);
+        retryTimer = setTimeout(() => void watch(), response.allowed === previous ? 250 : 0);
+      } catch {
+        if (!active) return;
+        update(null);
+        retryTimer = setTimeout(() => void watch(), 1500);
+      } finally { clearTimeout(timeout); }
     };
-    source.onerror = () => update(null);
+    const offline = () => {
+      update(null);
+      request?.abort();
+    };
+    window.addEventListener("offline", offline);
+    void watch();
     return () => {
-      clearTimeout(watchdog);
-      source.close();
+      active = false;
+      window.removeEventListener("offline", offline);
+      clearTimeout(retryTimer);
+      request?.abort();
     };
   }, [relationshipId]);
 

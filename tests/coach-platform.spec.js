@@ -80,23 +80,9 @@ async function installApiMocks(page, options = {}) {
   const messages = clientDetail().messages;
   let coachLoggedOut = false;
   let selectedPlanId = "plan-5";
-  await page.addInitScript(() => {
-    const NativeEventSource = window.EventSource;
-    window.EventSource = class {
-      constructor(url, options) {
-        if (!new URL(url, location.href).pathname.endsWith("/journal-stream")) return new NativeEventSource(url, options);
-        window.qaJournalEvent = allowed => {
-          if (this.closed) return;
-          if (allowed === null) this.onerror?.();
-          else this.onmessage?.({ data: JSON.stringify({ allowed }) });
-        };
-        fetch(url, { credentials: "include" }).then(res => res.json()).then(data => {
-          if (!this.closed) this.onmessage?.({ data: JSON.stringify(data) });
-        }).catch(() => this.onerror?.());
-      }
-      close() { this.closed = true; }
-    };
-  });
+  let journalConnected = true;
+  const journalWaiters = new Set();
+  const canReadJournal = () => !options.invitation || journalConsent;
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -120,7 +106,17 @@ async function installApiMocks(page, options = {}) {
     if (url.pathname === "/api/coach/subscription/portal" && method === "POST") return fulfillJson(route, { url: `${appBase}/coach?billing=returned` });
     if (url.pathname === "/api/partners/portal/logout" && method === "POST") { coachLoggedOut = true; return fulfillJson(route, { ok: true }); }
     if (url.pathname === "/api/coach/invites" && method === "POST") return fulfillJson(route, { inviteId: "invite-1", connectUrl: `${appBase}/habits/coaching?coach_invite=invite-token`, expiresAt: "2026-08-27T10:00:00.000Z" }, 201);
-    if (url.pathname === "/api/coach/clients/rel-1/journal-stream") return fulfillJson(route, { allowed: !options.invitation || journalConsent });
+    if (url.pathname === "/api/coach/clients/rel-1/journal-access") {
+      if (journalConnected && url.searchParams.get("after") === (canReadJournal() ? "1" : "0")) {
+        await new Promise(resolve => {
+          const wake = () => { clearTimeout(timer); journalWaiters.delete(wake); resolve(); };
+          const timer = setTimeout(wake, 3500);
+          journalWaiters.add(wake);
+        });
+      }
+      if (!journalConnected) return route.abort();
+      return fulfillJson(route, { allowed: canReadJournal() });
+    }
     if (url.pathname === "/api/coach/clients/rel-1" && method === "GET") {
       const detail = clientDetail();
       if (options.invitation && !journalConsent) { detail.client.journalConsent = false; detail.insights = []; }
@@ -163,9 +159,10 @@ async function installApiMocks(page, options = {}) {
     return fulfillJson(route, { error: `Unmocked ${method} ${url.pathname}` }, 404);
   });
   return {
-    async journalEvent(allowed) {
+    journalEvent(allowed) {
+      journalConnected = allowed !== null;
       if (allowed !== null) journalConsent = allowed;
-      await page.evaluate(value => window.qaJournalEvent(value), allowed);
+      for (const wake of journalWaiters) wake();
     }
   };
 }

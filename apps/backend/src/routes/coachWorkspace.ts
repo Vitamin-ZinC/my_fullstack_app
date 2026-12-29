@@ -294,57 +294,61 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get("/api/coach/clients/:relationshipId/journal-stream", async (request, reply) => {
+  app.get("/api/coach/clients/:relationshipId/journal-access", async (request, reply) => {
     const context = await requireCoach(request, reply);
     if (!context) return;
     const { relationshipId } = relationshipSchema.parse(request.params);
+    const { after } = z.object({ after: z.enum(["0", "1"]).optional() }).parse(request.query ?? {});
     const where = { id: relationshipId, coachProfileId: context.profile.id };
-    const owned = await prisma.coachClientRelationship.findFirst({ where, select: { id: true } });
+    const read = () => prisma.coachClientRelationship.findFirst({ where, select: { status: true, journalConsentAt: true } });
+    const owned = await read();
     if (!owned) return reply.code(404).send({ error: "Клиент не найден" });
 
-    reply.header("Content-Type", "text/event-stream; charset=utf-8");
-    reply.header("Cache-Control", "private, no-store, no-transform");
-    reply.header("X-Accel-Buffering", "no");
-    reply.hijack();
-    const stream = reply.raw;
-    for (const [name, value] of Object.entries(reply.getHeaders())) {
-      if (value !== undefined) stream.setHeader(name, value);
-    }
-    stream.writeHead(200);
-    stream.write("retry: 1500\n\n");
+    reply.header("Cache-Control", "private, no-store");
+    const isAllowed = (row: typeof owned | null) => row?.status === "ACTIVE" && Boolean(row.journalConsentAt);
+    const allowed = isAllowed(owned);
+    if (after === undefined || allowed !== (after === "1")) return { allowed };
 
-    let active = true;
-    let generation = 0;
-    const send = (allowed: boolean) => {
-      if (active && !stream.destroyed && !stream.write(`data: ${JSON.stringify({ allowed })}\n\n`)) stream.destroy();
-    };
-    const refresh = async () => {
-      const read = ++generation;
-      try {
-        const row = await prisma.coachClientRelationship.findFirst({ where, select: { status: true, journalConsentAt: true } });
-        if (read === generation) send(row?.status === "ACTIVE" && Boolean(row.journalConsentAt));
-      } catch {
-        if (read === generation) send(false);
-      }
-    };
-    const unsubscribe = subscribeCoachJournal(relationshipId, revoked => {
-      if (revoked) {
-        generation++;
-        send(false);
-      }
-      void refresh();
+    // A completed JSON response crosses proxies that buffer a streaming body.
+    const updated = await new Promise<boolean>(resolve => {
+      let done = false;
+      let ending = false;
+      let generation = 0;
+      const finish = (value: boolean) => {
+        if (done) return;
+        done = true;
+        clearInterval(recheck);
+        clearTimeout(deadline);
+        reply.raw.removeListener("close", onClose);
+        unsubscribe();
+        resolve(value);
+      };
+      const onClose = () => finish(false);
+      const refresh = async () => {
+        const check = ++generation;
+        try {
+          const current = isAllowed(await read());
+          if (check === generation && (ending || current !== allowed)) finish(current);
+        } catch { if (check === generation) finish(false); }
+      };
+      const unsubscribe = subscribeCoachJournal(relationshipId, revoked => {
+        if (revoked && allowed) finish(false);
+        else void refresh();
+      });
+      const recheck = setInterval(() => void refresh(), 2500);
+      const deadline = setTimeout(() => {
+        ending = true;
+        clearInterval(recheck);
+        if (context.session.expiresAt.getTime() <= Date.now()) finish(false);
+        else void refresh();
+      }, Math.max(0, Math.min(8000, context.session.expiresAt.getTime() - Date.now())));
+      recheck.unref();
+      deadline.unref();
+      reply.raw.once("close", onClose);
+      if (reply.raw.destroyed) finish(false);
+      else void refresh();
     });
-    const heartbeat = setInterval(() => void refresh(), 5000);
-    const expires = setTimeout(() => stream.end(), Math.max(0, context.session.expiresAt.getTime() - Date.now()));
-    heartbeat.unref();
-    expires.unref();
-    stream.once("close", () => {
-      active = false;
-      clearInterval(heartbeat);
-      clearTimeout(expires);
-      unsubscribe();
-    });
-    void refresh();
+    if (!reply.raw.destroyed) return { allowed: updated };
   });
 
   app.post("/api/coach/invites", async (request, reply) => {

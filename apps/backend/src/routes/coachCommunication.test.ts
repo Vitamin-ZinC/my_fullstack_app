@@ -114,7 +114,7 @@ test("accepting an invite activates the existing pending relationship once witho
   assert.equal(activated, 1);
 });
 
-test("revoking journal consent pushes a denial to the owning coach's open stream", async t => {
+test("revoking journal consent releases the owning coach's outstanding access request", async t => {
   const profile = { id: "coach-1", partnerCorePartnerId: "partner-1", displayName: "Coach", status: "APPROVED" };
   let storedSession: any;
   stub(t, prisma.partnerPortalSession, "create", async ({ data }) => (storedSession = { id: "session", ...data }));
@@ -130,48 +130,33 @@ test("revoking journal consent pushes a denial to the owning coach's open stream
   };
   stub(t, prisma.session, "findFirst", async () => client);
   stub(t, prisma.habitProgram, "findFirst", async () => ({ id: "program-1" }));
+  let ownedReads = 0;
+  let waiting: () => void = () => {};
+  const reachedWait = new Promise<void>(resolve => { waiting = resolve; });
   stub(t, prisma.coachClientRelationship, "findFirst", async ({ where }) => {
     assert.ok(where.coachProfileId === profile.id || where.userId === client.userId);
+    if (where.id === relationship.id && where.coachProfileId && ++ownedReads === 3) waiting();
     return where.id === relationship.id ? { ...relationship } : null;
   });
   stub(t, prisma.coachClientRelationship, "update", async ({ data }) => Object.assign(relationship, data));
 
   const app = await appFor(t);
-  assert.equal((await app.inject({ url: "/api/coach/clients/other/journal-stream", headers })).statusCode, 404);
-  assert.equal((await app.inject({ url: "/api/coach/clients/rel-1/journal-stream" })).statusCode, 401);
+  assert.equal((await app.inject({ url: "/api/coach/clients/other/journal-access", headers })).statusCode, 404);
+  assert.equal((await app.inject({ url: "/api/coach/clients/rel-1/journal-access" })).statusCode, 401);
   const url = await app.listen({ host: "127.0.0.1", port: 0 });
-  const response = await fetch(url + "/api/coach/clients/rel-1/journal-stream", { headers, signal: AbortSignal.timeout(3000) });
+  const endpoint = url + "/api/coach/clients/rel-1/journal-access";
+  const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(3000) });
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
-  assert.equal(response.headers.get("x-accel-buffering"), "no");
-  assert.ok(response.body);
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const next = async () => {
-    for (;;) {
-      const end = buffer.indexOf("\n\n");
-      if (end >= 0) {
-        const event = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        if (event.startsWith("data: ")) return JSON.parse(event.slice(6));
-        continue;
-      }
-      const { done, value } = await reader.read();
-      assert.equal(done, false);
-      buffer += decoder.decode(value, { stream: true });
-    }
-  };
-  try {
-    assert.deepEqual(await next(), { allowed: true });
-    const revoke = await app.inject({
-      method: "PATCH", url: "/api/habits/coaching/rel-1/consent",
-      headers: { "x-session-id": client.id, "x-guest-token": client.guestToken },
-      payload: { metricsConsent: true, journalConsent: false }
-    });
-    assert.equal(revoke.statusCode, 200);
-    assert.equal(revoke.json().metricsConsent, true);
-    assert.deepEqual(await next(), { allowed: false });
-  } finally { await reader.cancel(); }
+  assert.deepEqual(await response.json(), { allowed: true });
+  const live = fetch(endpoint + "?after=1", { headers, signal: AbortSignal.timeout(1500) });
+  await Promise.race([reachedWait, live.then(() => assert.fail("access request did not wait"))]);
+  const revoke = await app.inject({
+    method: "PATCH", url: "/api/habits/coaching/rel-1/consent",
+    headers: { "x-session-id": client.id, "x-guest-token": client.guestToken },
+    payload: { metricsConsent: true, journalConsent: false }
+  });
+  assert.equal(revoke.statusCode, 200);
+  assert.equal(revoke.json().metricsConsent, true);
+  assert.deepEqual(await (await live).json(), { allowed: false });
 });

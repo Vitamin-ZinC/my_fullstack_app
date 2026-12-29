@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -43,6 +43,7 @@ import { useSiteText } from "@/lib/useSiteText";
 import { OrkenGuide } from "@/components/OrkenGuide";
 import { StarterBundleAccess } from "@/components/StarterBundleAccess";
 import { HabitArchiveSearch } from "@/components/habits/HabitArchiveSearch";
+import CoachingNotifications from "@/components/coach/CoachingNotifications";
 import { publishHabitProgramUpdate, subscribeHabitProgramUpdates } from "@/lib/habitProgramUpdates";
 
 type Tab = "dashboard" | "journey" | "habits" | "navigator" | "archive" | "rewards" | "guide" | "settings";
@@ -146,6 +147,7 @@ function HabitsLoading() {
 
 function HabitsContent() {
   useUiLocale();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const analysisId = searchParams.get("analysisId");
   const entryPoint = searchParams.get("from");
@@ -785,6 +787,9 @@ function HabitsContent() {
             <div className="eyebrow">{sectionMeta.eyebrow}</div>
             <h1>{sectionMeta.title}</h1>
             <p>{sectionMeta.copy}</p>
+          </div>
+          <div className="habits-topbar-actions">
+            <CoachingNotifications role="client" onOpen={({ relationshipId, section }) => router.push(`/habits/coaching?relationship=${encodeURIComponent(relationshipId)}&section=${section}`)} />
           </div>
         </header>
 

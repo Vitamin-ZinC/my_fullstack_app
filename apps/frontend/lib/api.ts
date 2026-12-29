@@ -19,6 +19,7 @@ import type {
   CoachScheduleSummary,
   CoachServiceOfferSummary,
   CoachWorkspaceResponse,
+  CoachNotificationInbox,
   DemoAccessCodeCreated,
   DemoAccessCodeSummary,
   DemoSessionResponse,
@@ -413,6 +414,8 @@ export const api = {
     await ensureGuestSession();
     return request<HabitCoachingHubResponse>("/api/habits/coaching");
   },
+  coachingNotifications: () => request<CoachNotificationInbox>("/api/habits/coaching/notifications"),
+  readCoachingNotifications: (input: { id: string } | { all: true }) => request<{ ok: true }>("/api/habits/coaching/notifications/read", { method: "POST", body: JSON.stringify(input) }),
   acceptCoachInvite: async (token: string, journalConsent = false) => {
     await ensureGuestSession();
     return request<{ relationshipId: string; status: string }>("/api/habits/coaching/invitations/accept", { method: "POST", body: JSON.stringify({ token, metricsConsent: true, journalConsent }) });
@@ -820,6 +823,8 @@ export const coachCatalogApi = {
 };
 
 export const coachApi = {
+  notifications: () => request<CoachNotificationInbox>("/api/coach/notifications"),
+  readNotifications: (input: { id: string } | { all: true }) => request<{ ok: true }>("/api/coach/notifications/read", { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify(input) }),
   decideConnectionRequest: (id: string, payload: { decision: "accept" | "decline"; funding: "COACH_PAID" | "SELF_FUNDED"; note?: string }) => request<{ request: CoachConnectionRequestSummary }>(`/api/coach/connection-requests/${encodeURIComponent(id)}/decision`, { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify(payload) }),
   workspace: () => request<CoachWorkspaceResponse>("/api/coach/workspace"),
   captureAttribution: (referralCode: string) => request<{ captured: boolean }>("/api/coach/attribution", { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify({ referralCode }) }),

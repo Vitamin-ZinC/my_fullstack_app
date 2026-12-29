@@ -160,3 +160,39 @@ test("revoking journal consent releases the owning coach's outstanding access re
   assert.equal(revoke.json().metricsConsent, true);
   assert.deepEqual(await (await live).json(), { allowed: false });
 });
+
+test("completing an owned assignment enqueues one expert notification and retries do not duplicate it", async t => {
+  const client = { id: "client-session", userId: "client-1", guestToken: "guest", locale: "ru" };
+  stub(t, prisma.session, "findFirst", async () => client);
+  let open = true;
+  const notifications: any[] = [];
+  stub(t, prisma, "$transaction", async action => action({
+    coachAssignment: {
+      updateMany: async ({ where, data }: any) => {
+        assert.deepEqual({ ...where, id: undefined }, { id: undefined, userId: client.userId, status: "OPEN" });
+        if (where.id !== "owned" || !open) return { count: 0 };
+        assert.equal(data.status, "COMPLETED");
+        open = false;
+        return { count: 1 };
+      },
+      findUniqueOrThrow: async ({ where }: any) => {
+        assert.equal(where.id, "owned");
+        return { relationshipId: "rel-1" };
+      },
+    },
+    coachNotification: { create: async ({ data }: any) => notifications.push(data) },
+  }));
+  const app = await appFor(t);
+  const complete = (id: string) => app.inject({
+    method: "POST", url: `/api/habits/coaching/assignments/${id}/complete`,
+    headers: { "x-session-id": client.id, "x-guest-token": client.guestToken },
+    payload: {},
+  });
+  assert.equal((await complete("foreign")).statusCode, 404);
+  assert.equal((await complete("owned")).statusCode, 200);
+  assert.equal((await complete("owned")).statusCode, 404);
+  assert.equal(notifications.length, 1);
+  assert.deepEqual(notifications[0], {
+    kind: "ASSIGNMENT_COMPLETED", assignmentId: "owned", relationshipId: "rel-1", availableAt: notifications[0].availableAt,
+  });
+});

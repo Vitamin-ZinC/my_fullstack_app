@@ -10,6 +10,7 @@ import type { HabitCoachingHubResponse } from "@levelup/contracts";
 import { api, ApiRequestError } from "@/lib/api";
 import ConnectionPanel from "./ConnectionPanel";
 import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
+import CoachingNotifications, { type CoachingNotificationTarget } from "@/components/coach/CoachingNotifications";
 import styles from "../client-tools.module.css";
 
 type HubSection = "feedback" | "assignments";
@@ -24,6 +25,8 @@ function CoachingContent() {
   const search = useSearchParams();
   const inviteToken = search.get("coach_invite") || "";
   const candidateSlug = search.get("coach") || "";
+  const requestedRelationship = search.get("relationship");
+  const requestedSection = search.get("section");
   const [loginRequired, setLoginRequired] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
   const [showInvite, setShowInvite] = useState(Boolean(inviteToken));
@@ -39,7 +42,7 @@ function CoachingContent() {
   const [booking, setBooking] = useState<{ orderId: string; timezone: string; slots: Array<{ startsAt: string; endsAt: string }> } | null>(null);
   const [bookingBusy, setBookingBusy] = useState(false);
 
-  const load = () => api.habitCoaching().then(result => { setData(result); setLoginRequired(false); }).catch((reason) => {
+  const load = () => api.habitCoaching().then(result => { setData(result); setLoginRequired(false); return result; }).catch((reason) => {
     if (reason instanceof ApiRequestError && reason.status === 401) { setData(null); setLoginRequired(true); setError(""); }
     else setError(reason instanceof Error ? reason.message : uiText("Не удалось загрузить Coaching Hub"));
   });
@@ -55,8 +58,27 @@ function CoachingContent() {
     if (index >= 0) setSelected(index);
   }, [candidateSlug, data?.relationships.length]);
 
+  const requestedIndex = data?.relationships.findIndex(item => item.relationshipId === requestedRelationship) ?? -1;
+  useEffect(() => {
+    if (requestedIndex < 0) return;
+    setSelected(requestedIndex);
+    setHubSection(requestedSection === "assignments" ? "assignments" : "feedback");
+  }, [requestedRelationship, requestedIndex, requestedSection]);
+
   const relationship = data?.relationships[selected];
   const coachOrders = (data?.orders ?? []).filter((order) => !relationship || order.coachProfileId === relationship.coach.id);
+
+  async function openNotification(target: CoachingNotificationTarget) {
+    const refreshed = await load();
+    const index = refreshed?.relationships.findIndex(item => item.relationshipId === target.relationshipId) ?? -1;
+    if (index < 0) {
+      const reason = uiText("Не удалось открыть уведомление");
+      setError(reason);
+      throw new Error(reason);
+    }
+    setSelected(index);
+    setHubSection(target.section);
+  }
 
   async function updateConsent(metrics: boolean, journal: boolean) {
     if (!relationship || consentBusy) return;
@@ -110,7 +132,7 @@ function CoachingContent() {
   }
 
   return <main className={styles.page}>
-    <header className={styles.header}><Link className={styles.brand} href="/">ORKEN.LIFE</Link><Link href="/habits"><ArrowLeft size={17} /> {uiText(" Кабинет привычек")}</Link></header>
+    <header className={styles.header}><Link className={styles.brand} href="/">ORKEN.LIFE</Link><div className={styles.headerActions}><Link href="/habits"><ArrowLeft size={17} /> {uiText(" Навигатор")}</Link>{data && <CoachingNotifications role="client" onOpen={openNotification} />}</div></header>
     <section className={styles.intro}><span className={styles.badge}><MessageCircle size={14} /> Coaching Hub</span><h1>{uiText("Мой коуч")}</h1><p>{uiText("Обратная связь, задания и привычки, назначенные специалистом. Доступ к дневнику управляется отдельно.")}</p></section>
     {error && <p className={styles.error}>{error}</p>}{notice && <p className={styles.notice}>{notice}</p>}
     <ConnectionPanel slug={candidateSlug} inviteToken={inviteToken} requests={data?.connectionRequests ?? []} relationships={data?.relationships ?? []} loginRequired={loginRequired} onChanged={load}/>

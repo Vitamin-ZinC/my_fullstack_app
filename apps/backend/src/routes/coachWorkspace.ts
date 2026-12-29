@@ -10,6 +10,7 @@ import { env } from "../env.js";
 import { getRequestedLocale, requireAdmin, requireUserSession, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
 import { notifyCoachJournal, subscribeCoachJournal } from "../services/coachJournalEvents.js";
+import { assignmentNotifications, listCoachNotifications, markCoachNotificationsRead, messageNotification, readCoachNotificationsSchema } from "../services/coachNotifications.js";
 import { validatePhotoBuffer } from "../services/imageValidation.js";
 import { createImageUploadKey, writeUploadBuffer } from "../services/media.js";
 import {
@@ -153,6 +154,32 @@ const coachPublicContentSchema = z.object({
 const coachPublicContentKey = (locale: UiLocale) => `coach_public_content_${locale}`;
 
 export async function coachWorkspaceRoutes(app: FastifyInstance) {
+  app.get("/api/coach/notifications", async (request, reply) => {
+    const context = await requireCoach(request, reply);
+    if (!context) return;
+    reply.header("Cache-Control", "private, no-store");
+    return listCoachNotifications({ coachProfileId: context.profile.id });
+  });
+
+  app.post("/api/coach/notifications/read", async (request, reply) => {
+    const context = await requireCoachWrite(request, reply);
+    if (!context) return;
+    return markCoachNotificationsRead({ coachProfileId: context.profile.id }, readCoachNotificationsSchema.parse(request.body));
+  });
+
+  app.get("/api/habits/coaching/notifications", async (request, reply) => {
+    const session = await requireUserSession(request, reply);
+    if (!session?.userId) return;
+    reply.header("Cache-Control", "private, no-store");
+    return listCoachNotifications({ userId: session.userId });
+  });
+
+  app.post("/api/habits/coaching/notifications/read", async (request, reply) => {
+    const session = await requireUserSession(request, reply);
+    if (!session?.userId) return;
+    return markCoachNotificationsRead({ userId: session.userId }, readCoachNotificationsSchema.parse(request.body));
+  });
+
   app.post("/api/coaches/:id/connection-requests", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
     const session = await requireUserSession(request, reply);
     if (!session?.userId) return;
@@ -383,7 +410,11 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
     const body = messageSchema.parse(request.body ?? {});
     const relationship = await ownedRelationship(context.profile.id, relationshipId);
     if (!relationship) return reply.code(404).send({ error: "Клиент не найден" });
-    const message = await prisma.coachMessage.create({ data: { relationshipId, coachProfileId: context.profile.id, userId: relationship.userId, authorRole: "COACH", text: body.text } });
+    const message = await prisma.$transaction(async (tx) => {
+      const row = await tx.coachMessage.create({ data: { relationshipId, coachProfileId: context.profile.id, userId: relationship.userId, authorRole: "COACH", text: body.text } });
+      await tx.coachNotification.create({ data: messageNotification(row) });
+      return row;
+    });
     return reply.code(201).send({ message: serializeCoachMessage(message) });
   });
 
@@ -394,7 +425,11 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
     const body = assignmentSchema.parse(request.body ?? {});
     const relationship = await ownedRelationship(context.profile.id, relationshipId);
     if (!relationship) return reply.code(404).send({ error: "Клиент не найден" });
-    const assignment = await prisma.coachAssignment.create({ data: { relationshipId, coachProfileId: context.profile.id, userId: relationship.userId, ...body } });
+    const assignment = await prisma.$transaction(async (tx) => {
+      const row = await tx.coachAssignment.create({ data: { relationshipId, coachProfileId: context.profile.id, userId: relationship.userId, ...body } });
+      await tx.coachNotification.createMany({ data: assignmentNotifications(row) });
+      return row;
+    });
     return reply.code(201).send({ assignment: serializeCoachAssignment(assignment) });
   });
 
@@ -902,20 +937,33 @@ function registerClientCoachingRoutes(app: FastifyInstance) {
   app.post("/api/habits/coaching/:relationshipId/messages", async (request, reply) => {
     const session = await requireUserSession(request, reply);
     if (!session?.userId) return;
+    const userId = session.userId;
     const { relationshipId } = relationshipSchema.parse(request.params);
     const body = messageSchema.parse(request.body ?? {});
-    const relationship = await prisma.coachClientRelationship.findFirst({ where: { id: relationshipId, userId: session.userId, status: "ACTIVE" } });
+    const relationship = await prisma.coachClientRelationship.findFirst({ where: { id: relationshipId, userId, status: "ACTIVE" } });
     if (!relationship) return reply.code(404).send({ error: "Связь с коучем не найдена" });
-    const message = await prisma.coachMessage.create({ data: { relationshipId, coachProfileId: relationship.coachProfileId, userId: session.userId, authorRole: "CLIENT", text: body.text } });
+    const message = await prisma.$transaction(async (tx) => {
+      const row = await tx.coachMessage.create({ data: { relationshipId, coachProfileId: relationship.coachProfileId, userId, authorRole: "CLIENT", text: body.text } });
+      await tx.coachNotification.create({ data: messageNotification(row) });
+      return row;
+    });
     return reply.code(201).send({ message: serializeCoachMessage(message) });
   });
 
   app.post("/api/habits/coaching/assignments/:id/complete", async (request, reply) => {
     const session = await requireUserSession(request, reply);
     if (!session?.userId) return;
+    const userId = session.userId;
     const { id } = idSchema.parse(request.params);
-    const result = await prisma.coachAssignment.updateMany({ where: { id, userId: session.userId, status: "OPEN" }, data: { status: "COMPLETED", completedAt: new Date() } });
-    if (!result.count) return reply.code(404).send({ error: "Задание не найдено" });
+    const completed = await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const result = await tx.coachAssignment.updateMany({ where: { id, userId, status: "OPEN" }, data: { status: "COMPLETED", completedAt: now } });
+      if (!result.count) return false;
+      const row = await tx.coachAssignment.findUniqueOrThrow({ where: { id }, select: { relationshipId: true } });
+      await tx.coachNotification.create({ data: { relationshipId: row.relationshipId, assignmentId: id, kind: "ASSIGNMENT_COMPLETED", availableAt: now } });
+      return true;
+    });
+    if (!completed) return reply.code(404).send({ error: "Задание не найдено" });
     return { ok: true };
   });
 

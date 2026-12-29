@@ -11,6 +11,7 @@ import { coachApi, partnerPortalApi } from "@/lib/api";
 import styles from "./coach.module.css";
 import ConnectionRequests from "@/components/coach/ConnectionRequests";
 import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
+import CoachingNotifications, { type CoachingNotificationTarget } from "@/components/coach/CoachingNotifications";
 import { useCoachJournal } from "@/components/coach/useCoachJournal";
 import { OrkenGuide } from "@/components/OrkenGuide";
 import { useSiteText } from "@/lib/useSiteText";
@@ -30,6 +31,18 @@ export default function CoachWorkspacePage(){
   const [tab,setTab]=useState<Tab>("overview");const [loading,setLoading]=useState(true);const [loginRequired,setLoginRequired]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");const [logoutBusy,setLogoutBusy]=useState(false);
   const [checkoutPolls,setCheckoutPolls]=useState(0);
   const [selected,setSelected]=useState<CoachClientDetail|null>(null);
+  const [notificationTarget,setNotificationTarget]=useState<CoachingNotificationTarget|null>(null);
+  async function openNotification(target:CoachingNotificationTarget){
+    setError("");
+    try {
+      setSelected(await coachApi.client(target.relationshipId));
+      setNotificationTarget(target);
+      setTab("clients");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : uiText("Не удалось открыть уведомление"));
+      throw reason;
+    }
+  }
   const load=()=>{setLoading(true);setError("");coachApi.workspace().then((data)=>{setWorkspace(data);setLoginRequired(false);const queryReferral=new URLSearchParams(window.location.search).get("ref")?.trim();if(queryReferral)window.localStorage.setItem("orken_referral_code",queryReferral);const referral=queryReferral||window.localStorage.getItem("orken_referral_code");if(referral)void coachApi.captureAttribution(referral).catch(()=>undefined)}).catch((reason)=>{if(String(reason?.message||reason).toLowerCase().includes("login")){setLoginRequired(true)}else setError(reason instanceof Error?reason.message:uiText("Не удалось загрузить кабинет"))}).finally(()=>setLoading(false))};
   useEffect(load,[]);
   useEffect(()=>{
@@ -52,13 +65,13 @@ export default function CoachWorkspacePage(){
     ]} />
     <div className={styles.shell}>
     <aside className={styles.sidebar}><Link className={styles.brand} href="/">ORKEN.LIFE</Link><nav>{tabs().map(([id,label,Icon])=><button key={id} className={tab===id?styles.active:""} onClick={()=>{setTab(id);setSelected(null)}}><Icon size={18}/>{label}</button>)}</nav><div className={styles.sidebarFoot}><Link className={styles.link} href="/partners"><Link2 size={15}/> {uiText(" Рефералы и финансы")}</Link><Link className={styles.link} href="/coaches">{uiText("Открыть каталог")}</Link></div></aside>
-    <section className={styles.main}><header className={styles.top}><div><span className={styles.badge}>{uiText("Кабинет коуча")}</span><h1>{title(tab)}</h1><p>{description(tab)}</p></div><div className={styles.topActions}><span className={styles.status}>{statusLabel(workspace.profile.status)}</span><button className={styles.logoutButton} type="button" onClick={logout} disabled={logoutBusy}><LogOut size={16}/>{logoutBusy?uiText("Выходим..."):uiText("Выйти")}</button></div></header>
+    <section className={styles.main}><header className={styles.top}><div><span className={styles.badge}>{uiText("Кабинет коуча")}</span><h1>{title(tab)}</h1><p>{description(tab)}</p></div><div className={styles.topActions}><span className={styles.status}>{statusLabel(workspace.profile.status)}</span><button className={styles.logoutButton} type="button" onClick={logout} disabled={logoutBusy}><LogOut size={16}/>{logoutBusy?uiText("Выходим..."):uiText("Выйти")}</button><CoachingNotifications role="expert" onOpen={openNotification}/></div></header>
     {error&&<p className={styles.error}>{error}</p>}{notice&&<p className={styles.success}>{notice}</p>}
     {workspace.profile.status!=="APPROVED"&&<div className={styles.notice}>{uiText("Публичный профиль и продажи станут доступны после модерации. Рабочие инструменты и настройка уже доступны.")}</div>}
     {workspace.profile.moderationNote && <div className={styles.notice}><strong>{uiText("Комментарий модератора к профилю")}</strong><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{workspace.profile.moderationNote}</p></div>}
     {(tab==="overview"||(tab==="clients"&&!selected))&&<ConnectionRequests workspace={workspace} refresh={load} setNotice={setNotice} setError={setError}/>}
     {tab==="overview"&&<><CoachOnboarding workspace={workspace} openTab={setTab}/><div className={styles.metrics}><Metric label={uiText("Клиентов за счёт пакета")} value={counts.coachPaidClients}/><Metric label={uiText("Самостоятельно оплачивают")} value={counts.clientPaidClients}/><Metric label={uiText("Нужна внимательность")} value={counts.attention}/><Metric label={uiText("Открытых заданий")} value={counts.openAssignments}/></div><div className={styles.layout}><ClientsTable workspace={workspace} open={async(id)=>{setSelected(await coachApi.client(id));setTab("clients")}}/><section className={`${styles.panel} ${styles.stack}`}><h2>{uiText("Быстрые действия")}</h2><button className={styles.button} onClick={()=>setTab(workspace.subscription?"clients":"plans")}><Plus size={17}/> {workspace.subscription?uiText("Пригласить клиента"):uiText("Подключить пакет")}</button><button className={`${styles.button} ${styles.secondary}`} onClick={()=>setTab("scheduling")}><CalendarClock size={17}/> {uiText(" Настроить расписание")}</button><button className={`${styles.button} ${styles.secondary}`} onClick={()=>setTab("services")}><HandCoins size={17}/> {uiText(" Добавить услугу")}</button><Link className={`${styles.button} ${styles.secondary}`} href="/partners"><CircleDollarSign size={17}/> {uiText(" Комиссии и выплаты")}</Link></section></div></>}
-    {tab==="clients"&&<ClientsView workspace={workspace} selected={selected} setSelected={setSelected} setError={setError} setNotice={setNotice} openPlans={()=>setTab("plans")}/>}
+    {tab==="clients"&&<ClientsView workspace={workspace} selected={selected} setSelected={setSelected} setError={setError} setNotice={setNotice} openPlans={()=>setTab("plans")} notificationTarget={notificationTarget} clearNotificationTarget={()=>setNotificationTarget(null)}/>}
     {tab==="scheduling"&&<SchedulingView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>}
     {tab==="services"&&<ServicesView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>} 
     {tab==="plans"&&<PlansView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>}
@@ -152,7 +165,7 @@ function ClientsTable({workspace,open}:{workspace:CoachWorkspaceResponse;open:(i
     </div>}
   </section>
 }
-function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlans}:{workspace:CoachWorkspaceResponse;selected:CoachClientDetail|null;setSelected:(v:CoachClientDetail|null)=>void;setError:(v:string)=>void;setNotice:(v:string)=>void;openPlans:()=>void}){
+function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlans,notificationTarget,clearNotificationTarget}:{workspace:CoachWorkspaceResponse;selected:CoachClientDetail|null;setSelected:(v:CoachClientDetail|null)=>void;setError:(v:string)=>void;setNotice:(v:string)=>void;openPlans:()=>void;notificationTarget:CoachingNotificationTarget|null;clearNotificationTarget:()=>void}){
   useUiLocale();
   const[email,setEmail]=useState("");
   const packageSlots=workspace.subscription?.availableSlots;
@@ -178,6 +191,12 @@ function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlan
     setHabitTitle("");
     setHabitPractice("");
   },[selected?.client.relationshipId]);
+  useEffect(()=>{
+    if(notificationTarget && notificationTarget.relationshipId===selected?.client.relationshipId){
+      setSection(notificationTarget.section);
+      clearNotificationTarget();
+    }
+  },[notificationTarget,selected?.client.relationshipId,clearNotificationTarget]);
 
   async function invite(){try{const result=await coachApi.invite({email:email||undefined,funding});setLink(result.connectUrl);setNotice(uiText("Приглашение создано. Отправьте ссылку клиенту — она действует 14 дней."))}catch(e){setError(e instanceof Error?e.message:uiText("Не удалось создать приглашение"))}}
   async function open(id:string){try{setSelected(await coachApi.client(id))}catch(e){setError(e instanceof Error?e.message:uiText("Ошибка"))}}

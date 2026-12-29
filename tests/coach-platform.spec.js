@@ -78,6 +78,14 @@ async function installApiMocks(page, options = {}) {
   let journalConsent = false;
   const assignments = clientDetail().assignments;
   const messages = clientDetail().messages;
+  const notifications = { expert: [], client: [] };
+  function notify(role, kind, assignment) {
+    notifications[role].unshift({
+      id: kind, kind, relationshipId: "rel-1", personName: role === "client" ? "Анна Орлова" : "Клиент",
+      assignmentTitle: assignment?.title ?? null, dueAt: assignment?.dueAt ?? null,
+      availableAt: "2027-01-14T00:00:00.000Z", readAt: null,
+    });
+  }
   let coachLoggedOut = false;
   let selectedPlanId = "plan-5";
   let journalConnected = true;
@@ -88,6 +96,16 @@ async function installApiMocks(page, options = {}) {
     const method = route.request().method();
     if (method === "OPTIONS") return fulfillJson(route, {});
     if (url.pathname === "/api/auth/guest") return fulfillJson(route, { sessionId: "session-1", guestToken: "guest-1" }, 201);
+    if (/^\/api\/(coach|habits\/coaching)\/notifications(?:\/read)?$/.test(url.pathname)) {
+      const role = url.pathname.startsWith("/api/coach/") ? "expert" : "client";
+      const items = notifications[role].filter(item => item.kind !== "DEADLINE_REMINDER" || assignments.some(task => task.id === "assigned-with-deadline" && task.status === "OPEN"));
+      if (method === "POST") {
+        const { id, all } = route.request().postDataJSON();
+        items.filter(item => all || item.id === id).forEach(item => { item.readAt = new Date().toISOString(); });
+        return fulfillJson(route, { ok: true });
+      }
+      return fulfillJson(route, { items, unreadCount: items.filter(item => !item.readAt).length });
+    }
     if (url.pathname === "/api/coaches") return fulfillJson(route, { coaches: [{ ...profile(), services: [offer()], siteUrl: "https://anna-orlova.orken.life" }], filters: { cities: ["Алматы"], specializations: ["Карьера", "Лидерство"], languages: ["ru"] } });
     if (url.pathname === "/api/coach/workspace") {
       if (coachLoggedOut) return fulfillJson(route, { error: "Partner login required" }, 401);
@@ -126,6 +144,7 @@ async function installApiMocks(page, options = {}) {
     if (url.pathname === "/api/coach/clients/rel-1/messages" && method === "POST") {
       const message = { ...messages[0], id: "new-feedback", text: route.request().postDataJSON().text };
       messages.push(message);
+      notify("client", "COACH_FEEDBACK");
       return fulfillJson(route, { message }, 201);
     }
     if (url.pathname === "/api/coach/clients/rel-1/assignments" && method === "POST") {
@@ -133,6 +152,8 @@ async function installApiMocks(page, options = {}) {
       expect(body.dueAt).toBe("2027-01-15T00:00:00.000Z");
       const assignment = { ...assignments[0], ...body, id: "assigned-with-deadline" };
       assignments.push(assignment);
+      notify("client", "ASSIGNMENT_CREATED", assignment);
+      notify("client", "DEADLINE_REMINDER", assignment);
       return fulfillJson(route, { assignment }, 201);
     }
     if (url.pathname === "/api/habits/coaching/invitations/accept" && method === "POST") {
@@ -145,10 +166,13 @@ async function installApiMocks(page, options = {}) {
     if (url.pathname === "/api/habits/coaching/rel-1/messages" && method === "POST") {
       const message = { ...messages[0], id: "client-reply", authorRole: "CLIENT", text: route.request().postDataJSON().text };
       messages.push(message);
+      notify("expert", "CLIENT_REPLY");
       return fulfillJson(route, { message }, 201);
     }
     if (url.pathname === "/api/habits/coaching/assignments/assigned-with-deadline/complete" && method === "POST") {
-      assignments.find(item => item.id === "assigned-with-deadline").status = "COMPLETED";
+      const assignment = assignments.find(item => item.id === "assigned-with-deadline");
+      assignment.status = "COMPLETED";
+      notify("expert", "ASSIGNMENT_COMPLETED", assignment);
       return fulfillJson(route, { ok: true });
     }
     if (url.pathname === "/api/habits/progress") return fulfillJson(route, { ...progress(), period: url.searchParams.get("period") || "days" });
@@ -203,6 +227,15 @@ test.describe("coaching with a calendar deadline", () => {
     await expect(page.getByText("Начните с первого тезиса")).toBeVisible();
 
     await page.goto(`${appBase}/habits/coaching`);
+    const inbox = page.getByRole("region", { name: "Уведомления" });
+    await page.getByRole("button", { name: "Уведомления: 3 непрочитанных" }).click();
+    await expect(inbox.getByRole("button", { name: /Скоро срок выполнения/ })).toBeVisible();
+    await expect(inbox.getByRole("button", { name: /Новое задание/ })).toBeVisible();
+    const bounds = await inbox.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    await inbox.getByRole("button", { name: /Новая обратная связь/ }).click();
+    await expect(page.getByRole("button", { name: "Уведомления: 2 непрочитанных" })).toBeVisible();
     await expect(page.getByText("Начните с первого тезиса")).toBeVisible();
     await page.getByPlaceholder("Ответить коучу").fill("Начну сегодня");
     await page.getByRole("button", { name: "Отправить ответ" }).click();
@@ -216,10 +249,18 @@ test.describe("coaching with a calendar deadline", () => {
     await expect(clientTask.locator("time")).toContainText("15");
     await clientTask.getByRole("button", { name: "Отметить выполненным" }).click();
     await expect(clientTask.getByRole("button")).toHaveCount(0);
+    await page.getByRole("button", { name: /Уведомления: .*непрочитанных/ }).click();
+    await expect(inbox.getByRole("button", { name: /Скоро срок выполнения/ })).toHaveCount(0);
+    await inbox.getByRole("button", { name: "Отметить все прочитанными" }).click();
+    await expect(page.getByRole("button", { name: "Уведомления", exact: true })).toBeVisible();
 
     await page.goto(`${appBase}/coach`);
-    await page.getByRole("button", { name: "Клиенты" }).first().click();
-    await page.getByRole("button", { name: "Открыть", exact: true }).click();
+    await page.getByRole("button", { name: "Уведомления: 2 непрочитанных" }).click();
+    await inbox.getByRole("button", { name: /Клиент ответил/ }).click();
+    await expect(page.getByText("Начну сегодня")).toBeVisible();
+    await page.getByRole("button", { name: "Уведомления: 1 непрочитанных" }).click();
+    await inbox.getByRole("button", { name: /Задание выполнено/ }).click();
+    await expect(coachTask.getByText("Выполнено", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /Инсайты/ }).click();
     await expect(page.getByText(/получилось остановиться/)).toBeVisible();
     await page.getByRole("button", { name: /Обратная связь/ }).click();

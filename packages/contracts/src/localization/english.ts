@@ -1,5 +1,15 @@
 // Static English UI copy. Preserve source keys and named placeholders.
 export const englishCatalog: Record<string, string> = {
+  "Уведомления: {v0} непрочитанных": "Notifications: {v0} unread",
+  "Закрыть уведомления": "Close notifications",
+  "Отметить все прочитанными": "Mark all as read",
+  "Не удалось обновить уведомления": "Could not refresh notifications",
+  "Не удалось открыть уведомление": "Could not open the notification",
+  "Уведомлений пока нет": "No notifications yet",
+  "Скоро срок выполнения": "Assignment due soon",
+  "Клиент ответил": "Client replied",
+  "Задание выполнено": "Assignment completed",
+  " Навигатор": " Navigator",
   "Уточняем стоимость...": "Loading the current price...",
   "Не удалось получить актуальную стоимость": "The current price could not be loaded",
   "Повторить загрузку цены": "Retry loading the price",

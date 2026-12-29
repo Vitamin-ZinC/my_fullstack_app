@@ -434,6 +434,7 @@ model CoachClientRelationship {
   habitAssignments  CoachHabitAssignment[]
   rewardRedemptions CoachRewardRedemption[]
   connectionRequest CoachConnectionRequest?
+  notifications     CoachNotification[]
 
   @@index([coachProfileId, status, funding])
   @@index([userId, status])
@@ -531,6 +532,7 @@ model CoachMessage {
   text                       String
   readAt                     DateTime?
   createdAt                  DateTime                @default(now())
+  notifications              CoachNotification[]
 
   @@index([relationshipId, createdAt])
 }
@@ -550,8 +552,26 @@ model CoachAssignment {
   completedAt                DateTime?
   createdAt                  DateTime                @default(now())
   updatedAt                  DateTime                @updatedAt
+  notifications              CoachNotification[]
 
   @@index([relationshipId, status, dueAt])
+}
+
+model CoachNotification {
+  id             String                  @id @default(cuid())
+  relationshipId String
+  relationship   CoachClientRelationship @relation(fields: [relationshipId], references: [id], onDelete: Cascade)
+  kind           CoachNotificationKind
+  assignmentId   String?
+  assignment     CoachAssignment?        @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  messageId      String?
+  message        CoachMessage?           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  availableAt    DateTime                @default(now())
+  readAt         DateTime?
+
+  @@unique([kind, assignmentId])
+  @@unique([kind, messageId])
+  @@index([relationshipId, availableAt, readAt])
 }
 
 model CoachHabitAssignment {
@@ -1760,6 +1780,14 @@ enum CoachServiceOrderStatus {
 enum CoachMessageAuthorRole {
   COACH
   CLIENT
+}
+
+enum CoachNotificationKind {
+  ASSIGNMENT_CREATED
+  COACH_FEEDBACK
+  DEADLINE_REMINDER
+  CLIENT_REPLY
+  ASSIGNMENT_COMPLETED
 }
 
 enum CoachAssignmentStatus {

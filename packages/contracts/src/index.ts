@@ -801,6 +801,24 @@ export type CoachAssignmentSummary = {
   createdAt: string;
 };
 
+export type CoachNotificationKind = "ASSIGNMENT_CREATED" | "COACH_FEEDBACK" | "DEADLINE_REMINDER" | "CLIENT_REPLY" | "ASSIGNMENT_COMPLETED";
+
+export type CoachNotificationSummary = {
+  id: string;
+  relationshipId: string;
+  kind: CoachNotificationKind;
+  personName: string | null;
+  assignmentTitle: string | null;
+  dueAt: string | null;
+  availableAt: string;
+  readAt: string | null;
+};
+
+export type CoachNotificationInbox = {
+  items: CoachNotificationSummary[];
+  unreadCount: number;
+};
+
 export type CoachHabitAssignmentSummary = {
   id: string;
   relationshipId: string;

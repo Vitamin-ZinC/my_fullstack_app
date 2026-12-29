@@ -138,6 +138,19 @@ The existing ORKEN Telegram bot handles `start=coach_<slug>`. It exposes only th
 
 ## Frontend Surfaces
 
+The expert workspace and the Navigator/Coaching Hub show an in-app notification inbox.
+Clients receive new assignment, feedback and due-soon notifications; experts receive
+client replies and assignment completions. A reminder becomes visible 24 hours before
+the stored deadline and is hidden when the assignment is completed, overdue or no longer active.
+New assignments inside that window include their deadline in the assignment notification
+instead of creating an immediate duplicate. Other events are not replayed by the migration.
+
+The inbox is scoped to the signed-in recipient and active relationships. It refreshes
+while the page is visible and on focus. Message text and journals are not copied to the
+inbox, and these events are not sent to email or Telegram. The APIs are
+`GET /api/coach/notifications` and `GET /api/habits/coaching/notifications`, with
+`POST .../read` accepting either `{ id }` or `{ all: true }`.
+
 - `/coach` - coach workspace.
 - `/partners` - Partner Core finance and referral portal.
 - `/for-coaches` - public B2B positioning and backend-driven pricing.

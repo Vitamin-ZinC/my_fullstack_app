@@ -310,6 +310,8 @@ model CoachProfile {
   scheduleSettings     CoachScheduleSettings?
   appointments         CoachAppointment[]
   rewards              CoachReward[]
+  telegramAccount      CoachTelegramAccount?
+  telegramLinkTokens   TelegramLinkToken[]
 
   @@index([status, acceptingOrders, featured])
 }
@@ -568,10 +570,14 @@ model CoachNotification {
   message        CoachMessage?           @relation(fields: [messageId], references: [id], onDelete: Cascade)
   availableAt    DateTime                @default(now())
   readAt         DateTime?
+  telegramNextAttemptAt DateTime?         @default(now())
+  telegramAttempts      Int               @default(0)
+  telegramSentAt        DateTime?
 
   @@unique([kind, assignmentId])
   @@unique([kind, messageId])
   @@index([relationshipId, availableAt, readAt])
+  @@index([telegramNextAttemptAt, availableAt])
 }
 
 model CoachHabitAssignment {
@@ -1386,6 +1392,7 @@ model TelegramAccount {
   firstName      String?
   lastName       String?
   status         String    @default("ACTIVE")
+  coachingEnabled Boolean  @default(true)
   linkedAt       DateTime  @default(now())
   lastSeenAt     DateTime  @default(now())
   createdAt      DateTime  @default(now())
@@ -1394,6 +1401,17 @@ model TelegramAccount {
   @@index([userId, updatedAt])
   @@index([sessionId, updatedAt])
   @@index([chatId])
+}
+
+model CoachTelegramAccount {
+  coachProfileId String       @id
+  coachProfile   CoachProfile @relation(fields: [coachProfileId], references: [id], onDelete: Cascade)
+  telegramUserId String       @unique
+  chatId         String
+  username       String?
+  locale         String       @default("ru")
+  enabled        Boolean      @default(true)
+  linkedAt       DateTime     @default(now())
 }
 
 model TelegramCommunityChat {
@@ -1488,6 +1506,9 @@ model TelegramLinkToken {
   userId     String?
   sessionId  String?
   programId  String?
+  coachProfileId String?
+  coachProfile   CoachProfile? @relation(fields: [coachProfileId], references: [id], onDelete: Cascade)
+  locale     String?
   createdAt  DateTime  @default(now())
   expiresAt  DateTime
   usedAt     DateTime?
@@ -1495,6 +1516,7 @@ model TelegramLinkToken {
   @@index([userId, expiresAt])
   @@index([sessionId, expiresAt])
   @@index([programId, expiresAt])
+  @@index([coachProfileId, expiresAt])
 }
 
 model TelegramWebLoginToken {

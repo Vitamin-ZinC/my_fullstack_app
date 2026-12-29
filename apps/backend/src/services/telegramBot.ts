@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { normalizeUiLocale } from "@levelup/contracts";
 import { env } from "../env.js";
 import { prisma } from "../lib/prisma.js";
 import { getTelegramPolicySettings } from "./habitSettings.js";
@@ -6,6 +8,7 @@ import { askHabitNavigator } from "./habitNavigator.js";
 import { getOpenAiApiKey } from "./openaiClient.js";
 import { createDailyHabitRewardIfNeeded } from "./habitRewards.js";
 import { advanceCompletedHabitWeeks, capHabitWeekCheckins } from "./habitWeekProgress.js";
+import { isPersonalTelegramDestination } from "./coachingTelegramAccounts.js";
 
 type TelegramUser = {
   id: number;
@@ -39,7 +42,7 @@ export type TelegramUpdate = {
 const telegramRateLimit = new Map<string, { count: number; resetAt: number }>();
 
 export function isTelegramConfigured() {
-  return Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_USERNAME);
+  return Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_USERNAME && env.TELEGRAM_WEBHOOK_SECRET);
 }
 
 export function createTelegramRawToken() {
@@ -79,10 +82,17 @@ async function buildTelegramWebLoginUrl(account?: { telegramUserId?: string; use
   return `${baseUrl}/habits?telegramLogin=${encodeURIComponent(token)}`;
 }
 
+export class TelegramSendError extends Error {
+  constructor(readonly status: number, readonly retryAfterSeconds?: number) {
+    super(`Telegram sendMessage failed: ${status}`);
+  }
+}
+
 export async function sendTelegramMessage(chatId: string, text: string, replyMarkup?: unknown) {
   if (!env.TELEGRAM_BOT_TOKEN) return { ok: false, skipped: true };
   const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       chat_id: chatId,
@@ -91,10 +101,12 @@ export async function sendTelegramMessage(chatId: string, text: string, replyMar
       ...(replyMarkup ? { reply_markup: replyMarkup } : {})
     })
   });
-  if (!response.ok) {
-    throw new Error(`Telegram sendMessage failed: ${response.status}`);
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !body?.ok) {
+    const retryAfter = body?.parameters?.retry_after;
+    throw new TelegramSendError(response.ok ? 502 : response.status, typeof retryAfter === "number" ? retryAfter : undefined);
   }
-  return response.json();
+  return body;
 }
 
 export async function processTelegramUpdate(update: TelegramUpdate) {
@@ -174,7 +186,16 @@ async function processTelegramMessage(message: TelegramMessage) {
     if (token.startsWith("coach_")) {
       return showCoachInTelegram(chatId, token.slice("coach_".length));
     }
+    if (!isPersonalTelegramDestination(chatId, telegramUserId)) return { ok: true, ignored: true };
     return linkTelegramAccount(token, chatId, message.from);
+  }
+
+  if (text === "/stop" && isPersonalTelegramDestination(chatId, telegramUserId)) {
+    const account = await findTelegramAccount(telegramUserId);
+    if (account) await disableTelegram(account.id);
+    await prisma.coachTelegramAccount.updateMany({ where: { telegramUserId }, data: { enabled: false } });
+    await sendTelegramMessage(chatId, "Уведомления ORKEN в Telegram отключены. Их можно снова включить в кабинете.");
+    return { ok: true };
   }
 
   const account = await findTelegramAccount(telegramUserId);
@@ -185,7 +206,7 @@ async function processTelegramMessage(message: TelegramMessage) {
 
   await prisma.telegramAccount.update({
     where: { id: account.id },
-    data: { chatId, lastSeenAt: new Date(), status: "ACTIVE" }
+    data: { chatId, lastSeenAt: new Date() }
   });
 
   if (!(await allowTelegramAction(telegramUserId))) {
@@ -220,11 +241,6 @@ async function processTelegramMessage(message: TelegramMessage) {
   }
   if (text === "/state") {
     await sendTelegramMessage(chatId, "Оцени энергию сейчас по шкале 1-10.", buildStateKeyboard("energy"));
-    return { ok: true };
-  }
-  if (text === "/stop") {
-    await disableTelegram(account.id);
-    await sendTelegramMessage(chatId, "Telegram-напоминания отключены. Связку можно включить снова в кабинете.");
     return { ok: true };
   }
   if (text.startsWith("/insight")) {
@@ -293,36 +309,57 @@ async function linkTelegramAccount(token: string, chatId: string, from?: Telegra
     return { ok: true, linked: false };
   }
 
-  const account = await prisma.telegramAccount.upsert({
-    where: { telegramUserId: String(from?.id ?? chatId) },
-    update: {
-      userId: link.userId,
-      sessionId: link.sessionId,
-      chatId,
-      username: from?.username,
-      firstName: from?.first_name,
-      lastName: from?.last_name,
-      status: "ACTIVE",
-      lastSeenAt: new Date()
-    },
-    create: {
-      userId: link.userId,
-      sessionId: link.sessionId,
-      telegramUserId: String(from?.id ?? chatId),
-      chatId,
-      username: from?.username,
-      firstName: from?.first_name,
-      lastName: from?.last_name
-    }
-  });
-
-  await prisma.telegramLinkToken.update({ where: { id: link.id }, data: { usedAt: new Date() } });
-  if (link.programId) {
-    await prisma.habitNotificationPreference.upsert({
-      where: { programId: link.programId },
-      update: { telegramEnabled: true },
-      create: { programId: link.programId, telegramEnabled: true }
+  let account;
+  try {
+    account = await prisma.$transaction(async tx => {
+      if (link.coachProfileId) await tx.$queryRaw`SELECT id FROM "CoachProfile" WHERE id = ${link.coachProfileId} FOR UPDATE`;
+      const now = new Date();
+      const used = await tx.telegramLinkToken.updateMany({ where: { id: link.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
+      if (!used.count) return null;
+      const telegramUserId = String(from?.id ?? chatId);
+      if (link.coachProfileId) {
+        const profile = await tx.coachProfile.findFirst({ where: { id: link.coachProfileId, status: { not: "SUSPENDED" } }, select: { id: true } });
+        if (!profile) return null;
+        const data = { telegramUserId, chatId, username: from?.username ?? null, locale: normalizeUiLocale(link.locale ?? undefined), enabled: true, linkedAt: now };
+        await tx.coachTelegramAccount.upsert({ where: { coachProfileId: profile.id }, create: { coachProfileId: profile.id, ...data }, update: data });
+        return "expert" as const;
+      }
+      const data = {
+        userId: link.userId, sessionId: link.sessionId, chatId, username: from?.username ?? null,
+        firstName: from?.first_name ?? null, lastName: from?.last_name ?? null, linkedAt: now, lastSeenAt: now,
+      };
+      const linked = await tx.telegramAccount.upsert({
+        where: { telegramUserId },
+        update: { ...data, status: "ACTIVE", ...(link.programId ? {} : { coachingEnabled: true }) },
+        create: { ...data, telegramUserId }
+      });
+      if (link.userId) await tx.telegramAccount.updateMany({
+        where: { userId: link.userId, id: { not: linked.id } },
+        data: { coachingEnabled: false },
+      });
+      if (link.programId) await tx.habitNotificationPreference.upsert({
+        where: { programId: link.programId },
+        update: { telegramEnabled: true },
+        create: { programId: link.programId, telegramEnabled: true }
+      });
+      return linked;
     });
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002" || !link.coachProfileId) throw error;
+    await sendTelegramMessage(chatId, normalizeUiLocale(link.locale ?? undefined) === "en"
+      ? "This Telegram account is already linked to another expert workspace. Disconnect it there first."
+      : "Этот Telegram уже подключён к другому кабинету эксперта. Сначала отключите его там.");
+    return { ok: true, linked: false };
+  }
+  if (!account) {
+    await sendTelegramMessage(chatId, "Ссылка устарела. Создай новую в кабинете ORKEN.LIFE.");
+    return { ok: true, linked: false };
+  }
+  if (account === "expert") {
+    await sendTelegramMessage(chatId, normalizeUiLocale(link.locale ?? undefined) === "en"
+      ? "Telegram is connected to your ORKEN expert workspace."
+      : "Telegram подключён к вашему кабинету эксперта ORKEN.");
+    return { ok: true, linked: true };
   }
 
   const settings = await getTelegramPolicySettings();

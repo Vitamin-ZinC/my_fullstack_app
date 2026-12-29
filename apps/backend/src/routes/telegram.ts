@@ -17,7 +17,8 @@ const statusQuerySchema = z.object({
 });
 
 const linkTokenSchema = z.object({
-  programId: z.string().optional()
+  programId: z.string().optional(),
+  coachingOnly: z.boolean().optional()
 });
 
 const preferencesSchema = z.object({
@@ -65,10 +66,12 @@ export async function telegramRoutes(app: FastifyInstance) {
     const session = await requireSession(request, reply);
     if (!session) return;
     const body = linkTokenSchema.parse(request.body ?? {});
+    if (body.coachingOnly && !session.userId) return reply.code(401).send({ error: "Login required" });
+    if (body.coachingOnly && body.programId) return reply.code(400).send({ error: "Choose one Telegram link type" });
     if (!isTelegramConfigured()) {
       return reply.code(503).send({ error: "Telegram bot is not configured" });
     }
-    const program = body.programId ? await requireTelegramProgram(session, reply, body.programId) : await findAnyProgram(session);
+    const program = body.coachingOnly ? null : body.programId ? await requireTelegramProgram(session, reply, body.programId) : await findAnyProgram(session);
     if (body.programId && !program) return;
     const token = createTelegramRawToken();
     const issuedAt = new Date();
@@ -94,6 +97,7 @@ export async function telegramRoutes(app: FastifyInstance) {
         }
       });
     });
+    reply.header("Cache-Control", "private, no-store");
     return {
       configured: true,
       connectUrl: buildTelegramConnectUrl(token),
@@ -160,11 +164,11 @@ export async function telegramRoutes(app: FastifyInstance) {
 
   app.post("/api/telegram/webhook/:secret", async (request, reply) => {
     const params = z.object({ secret: z.string() }).parse(request.params ?? {});
-    if (env.TELEGRAM_WEBHOOK_SECRET && params.secret !== env.TELEGRAM_WEBHOOK_SECRET) {
-      return reply.code(403).send({ error: "Invalid webhook secret" });
-    }
-    if (!env.TELEGRAM_BOT_TOKEN) {
+    if (!env.TELEGRAM_WEBHOOK_SECRET || !env.TELEGRAM_BOT_TOKEN) {
       return reply.code(503).send({ error: "Telegram bot is not configured" });
+    }
+    if (params.secret !== env.TELEGRAM_WEBHOOK_SECRET) {
+      return reply.code(403).send({ error: "Invalid webhook secret" });
     }
     await processTelegramUpdate(request.body as TelegramUpdate);
     return { ok: true };

@@ -12,6 +12,7 @@ import styles from "./coach.module.css";
 import ConnectionRequests from "@/components/coach/ConnectionRequests";
 import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
 import CoachingNotifications, { type CoachingNotificationTarget } from "@/components/coach/CoachingNotifications";
+import CoachingTelegramSettings from "@/components/coach/CoachingTelegramSettings";
 import { useCoachJournal } from "@/components/coach/useCoachJournal";
 import { OrkenGuide } from "@/components/OrkenGuide";
 import { useSiteText } from "@/lib/useSiteText";
@@ -76,7 +77,7 @@ export default function CoachWorkspacePage(){
     {tab==="services"&&<ServicesView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>} 
     {tab==="plans"&&<PlansView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>}
     {tab==="site"&&<SiteView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>} 
-    {tab==="telegram"&&<TelegramView workspace={workspace}/>}
+    {tab==="telegram"&&<><CoachingTelegramSettings role="expert"/><TelegramView workspace={workspace}/></>}
     {tab==="rewards"&&<RewardsView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>} 
     {tab==="profile"&&<ProfileView workspace={workspace} refresh={load} setError={setError} setNotice={setNotice}/>} 
     </section><nav className={styles.mobileNav} aria-label={uiText("Разделы кабинета")}>{tabs().map(([id,label,Icon])=><button key={id} className={tab===id?styles.active:""} onClick={()=>{setTab(id);setSelected(null)}}><Icon size={19}/>{label}</button>)}</nav></div></main>

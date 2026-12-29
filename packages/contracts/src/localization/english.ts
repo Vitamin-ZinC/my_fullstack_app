@@ -1,5 +1,12 @@
 // Static English UI copy. Preserve source keys and named placeholders.
 export const englishCatalog: Record<string, string> = {
+  "Уведомления в Telegram": "Telegram notifications",
+  "Получать уведомления в Telegram": "Receive Telegram notifications",
+  "Проверяем подключение Telegram...": "Checking Telegram connection...",
+  "Проверить подключение Telegram": "Check Telegram connection",
+  "Не удалось обновить настройки Telegram": "Could not update Telegram settings",
+  "Отвязать Telegram": "Unlink Telegram",
+  "Открыть кабинет": "Open workspace",
   "Уведомления: {v0} непрочитанных": "Notifications: {v0} unread",
   "Закрыть уведомления": "Close notifications",
   "Отметить все прочитанными": "Mark all as read",

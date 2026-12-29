@@ -11,6 +11,8 @@ import { getRequestedLocale, requireAdmin, requireUserSession, writeAdminAudit }
 import { prisma } from "../lib/prisma.js";
 import { notifyCoachJournal, subscribeCoachJournal } from "../services/coachJournalEvents.js";
 import { assignmentNotifications, listCoachNotifications, markCoachNotificationsRead, messageNotification, readCoachNotificationsSchema } from "../services/coachNotifications.js";
+import { clientCoachingTelegramAccount, isPersonalTelegramDestination } from "../services/coachingTelegramAccounts.js";
+import { buildTelegramConnectUrl, createTelegramRawToken, hashTelegramToken, isTelegramConfigured } from "../services/telegramBot.js";
 import { validatePhotoBuffer } from "../services/imageValidation.js";
 import { createImageUploadKey, writeUploadBuffer } from "../services/media.js";
 import {
@@ -154,6 +156,74 @@ const coachPublicContentSchema = z.object({
 const coachPublicContentKey = (locale: UiLocale) => `coach_public_content_${locale}`;
 
 export async function coachWorkspaceRoutes(app: FastifyInstance) {
+  const telegramPreference = z.object({ enabled: z.boolean() }).strict();
+  app.get("/api/coach/telegram", async (request, reply) => {
+    const context = await requireCoach(request, reply);
+    if (!context) return;
+    reply.header("Cache-Control", "private, no-store");
+    const account = await prisma.coachTelegramAccount.findUnique({ where: { coachProfileId: context.profile.id } });
+    const linked = Boolean(account && isPersonalTelegramDestination(account.chatId, account.telegramUserId));
+    return { configured: isTelegramConfigured(), linked, enabled: linked && Boolean(account?.enabled), username: linked ? account?.username ?? null : null };
+  });
+
+  app.post("/api/coach/telegram/link-token", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request, reply) => {
+    const context = await requireCoachWrite(request, reply);
+    if (!context) return;
+    if (!isTelegramConfigured()) return reply.code(503).send({ error: "Telegram bot is not configured" });
+    if (context.profile.status === "SUSPENDED") return reply.code(403).send({ error: "Expert account is suspended" });
+    const coachProfileId = context.profile.id;
+    const token = createTelegramRawToken();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "CoachProfile" WHERE id = ${coachProfileId} FOR UPDATE`;
+      await tx.telegramLinkToken.updateMany({ where: { coachProfileId, usedAt: null }, data: { usedAt: new Date() } });
+      await tx.telegramLinkToken.create({ data: { coachProfileId, locale: getRequestedLocale(request), tokenHash: hashTelegramToken(token), expiresAt } });
+    });
+    reply.header("Cache-Control", "private, no-store");
+    return { configured: true, connectUrl: buildTelegramConnectUrl(token), expiresAt: expiresAt.toISOString() };
+  });
+
+  app.patch("/api/coach/telegram", async (request, reply) => {
+    const context = await requireCoachWrite(request, reply);
+    if (!context) return;
+    const { enabled } = telegramPreference.parse(request.body);
+    const updated = await prisma.coachTelegramAccount.updateMany({ where: { coachProfileId: context.profile.id }, data: { enabled } });
+    if (!updated.count) return reply.code(404).send({ error: "Telegram is not linked" });
+    return { ok: true };
+  });
+
+  app.delete("/api/coach/telegram", async (request, reply) => {
+    const context = await requireCoachWrite(request, reply);
+    if (!context) return;
+    const coachProfileId = context.profile.id;
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "CoachProfile" WHERE id = ${coachProfileId} FOR UPDATE`;
+      await tx.telegramLinkToken.updateMany({ where: { coachProfileId, usedAt: null }, data: { usedAt: new Date() } });
+      await tx.coachTelegramAccount.deleteMany({ where: { coachProfileId } });
+    });
+    return { ok: true };
+  });
+
+  app.get("/api/habits/coaching/telegram", async (request, reply) => {
+    const session = await requireUserSession(request, reply);
+    if (!session?.userId) return;
+    reply.header("Cache-Control", "private, no-store");
+    const account = await clientCoachingTelegramAccount(session.userId);
+    const linked = Boolean(account?.status === "ACTIVE" && isPersonalTelegramDestination(account.chatId, account.telegramUserId));
+    return { configured: isTelegramConfigured(), linked, enabled: linked && Boolean(account?.coachingEnabled), username: linked ? account?.username ?? null : null };
+  });
+
+  app.patch("/api/habits/coaching/telegram", async (request, reply) => {
+    const session = await requireUserSession(request, reply);
+    if (!session?.userId) return;
+    const { enabled } = telegramPreference.parse(request.body);
+    const account = await clientCoachingTelegramAccount(session.userId);
+    if (account?.status !== "ACTIVE" || !isPersonalTelegramDestination(account.chatId, account.telegramUserId)) return reply.code(404).send({ error: "Telegram is not linked" });
+    const updated = await prisma.telegramAccount.updateMany({ where: { id: account.id, userId: session.userId, status: "ACTIVE" }, data: { coachingEnabled: enabled } });
+    if (!updated.count) return reply.code(404).send({ error: "Telegram is not linked" });
+    return { ok: true };
+  });
+
   app.get("/api/coach/notifications", async (request, reply) => {
     const context = await requireCoach(request, reply);
     if (!context) return;

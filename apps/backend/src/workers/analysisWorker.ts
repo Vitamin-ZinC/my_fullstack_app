@@ -8,6 +8,7 @@ import { normalizeUiLocale, type PremiumReport } from "@levelup/contracts";
 import { generateOpenAiReport, readPremiumReport } from "../services/aiReport.js";
 import { allowSampleReport, publicReportFailureMessage } from "../services/analysisProgress.js";
 import { sendDueTelegramReminders } from "../services/telegramBot.js";
+import { sendDueCoachingTelegramNotifications } from "../services/coachingTelegramDelivery.js";
 import { processTelegramCommunityUpdate, sendDueTelegramCommunityPosts, type TelegramCommunityUpdate } from "../services/telegramCommunityBot.js";
 import { retryPartnerCoreEvents } from "../services/partnerCore.js";
 import { resolveClassicDiagnosticModel } from "../services/reportModel.js";
@@ -229,6 +230,11 @@ const telegramReminderTimer = setInterval(() => {
   });
 }, 60 * 1000);
 telegramReminderTimer.unref?.();
+
+const coachingTelegramTimer = setInterval(() => {
+  sendDueCoachingTelegramNotifications().catch(() => console.error("Coaching Telegram sweep failed"));
+}, 20_000);
+coachingTelegramTimer.unref?.();
 
 const partnerCoreRetryTimer = setInterval(() => {
   retryPartnerCoreEvents().catch((error) => {

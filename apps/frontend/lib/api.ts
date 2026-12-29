@@ -20,6 +20,7 @@ import type {
   CoachServiceOfferSummary,
   CoachWorkspaceResponse,
   CoachNotificationInbox,
+  CoachingTelegramStatus,
   DemoAccessCodeCreated,
   DemoAccessCodeSummary,
   DemoSessionResponse,
@@ -416,6 +417,9 @@ export const api = {
   },
   coachingNotifications: () => request<CoachNotificationInbox>("/api/habits/coaching/notifications"),
   readCoachingNotifications: (input: { id: string } | { all: true }) => request<{ ok: true }>("/api/habits/coaching/notifications/read", { method: "POST", body: JSON.stringify(input) }),
+  coachingTelegram: () => request<CoachingTelegramStatus>("/api/habits/coaching/telegram"),
+  coachingTelegramLink: () => request<TelegramLinkTokenResponse>("/api/telegram/link-token", { method: "POST", body: JSON.stringify({ coachingOnly: true }) }),
+  setCoachingTelegram: (enabled: boolean) => request<{ ok: true }>("/api/habits/coaching/telegram", { method: "PATCH", body: JSON.stringify({ enabled }) }),
   acceptCoachInvite: async (token: string, journalConsent = false) => {
     await ensureGuestSession();
     return request<{ relationshipId: string; status: string }>("/api/habits/coaching/invitations/accept", { method: "POST", body: JSON.stringify({ token, metricsConsent: true, journalConsent }) });
@@ -823,6 +827,10 @@ export const coachCatalogApi = {
 };
 
 export const coachApi = {
+  telegram: () => request<CoachingTelegramStatus>("/api/coach/telegram"),
+  telegramLink: () => request<TelegramLinkTokenResponse>("/api/coach/telegram/link-token", { method: "POST", headers: partnerPortalWriteHeaders(), body: "{}" }),
+  setTelegram: (enabled: boolean) => request<{ ok: true }>("/api/coach/telegram", { method: "PATCH", headers: partnerPortalWriteHeaders(), body: JSON.stringify({ enabled }) }),
+  disconnectTelegram: () => request<{ ok: true }>("/api/coach/telegram", { method: "DELETE", headers: partnerPortalWriteHeaders() }),
   notifications: () => request<CoachNotificationInbox>("/api/coach/notifications"),
   readNotifications: (input: { id: string } | { all: true }) => request<{ ok: true }>("/api/coach/notifications/read", { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify(input) }),
   decideConnectionRequest: (id: string, payload: { decision: "accept" | "decline"; funding: "COACH_PAID" | "SELF_FUNDED"; note?: string }) => request<{ request: CoachConnectionRequestSummary }>(`/api/coach/connection-requests/${encodeURIComponent(id)}/decision`, { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify(payload) }),

@@ -819,6 +819,13 @@ export type CoachNotificationInbox = {
   unreadCount: number;
 };
 
+export type CoachingTelegramStatus = {
+  configured: boolean;
+  linked: boolean;
+  enabled: boolean;
+  username: string | null;
+};
+
 export type CoachHabitAssignmentSummary = {
   id: string;
   relationshipId: string;

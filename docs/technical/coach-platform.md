@@ -147,9 +147,20 @@ instead of creating an immediate duplicate. Other events are not replayed by the
 
 The inbox is scoped to the signed-in recipient and active relationships. It refreshes
 while the page is visible and on focus. Message text and journals are not copied to the
-inbox, and these events are not sent to email or Telegram. The APIs are
+inbox. The APIs are
 `GET /api/coach/notifications` and `GET /api/habits/coaching/notifications`, with
 `POST .../read` accepting either `{ id }` or `{ all: true }`.
+
+The same five events go to the common ORKEN bot in a private Telegram chat if that
+recipient is linked and notifications are enabled. Telegram sends only the event
+label and an ordinary link to the corresponding cabinet (no one-time login, names,
+message text, task titles, or diary data). Clients use their existing personal link
+or connect from Coaching Hub; experts bind the bot separately in the expert cabinet's
+Telegram section. Both can pause coaching alerts; experts can also remove their
+link. The bot's `/stop` disables alerts until explicitly re-enabled or reconnected.
+Daily Navigator reminders have a separate preference. The worker claims due rows
+from the notification table every 20 seconds and retries transient failures. It does
+not replay past inbox events, and it rechecks the relationship and deadline on send.
 
 - `/coach` - coach workspace.
 - `/partners` - Partner Core finance and referral portal.

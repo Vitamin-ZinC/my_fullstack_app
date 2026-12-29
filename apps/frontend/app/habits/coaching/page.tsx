@@ -11,6 +11,7 @@ import { api, ApiRequestError } from "@/lib/api";
 import ConnectionPanel from "./ConnectionPanel";
 import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
 import CoachingNotifications, { type CoachingNotificationTarget } from "@/components/coach/CoachingNotifications";
+import CoachingTelegramSettings from "@/components/coach/CoachingTelegramSettings";
 import styles from "../client-tools.module.css";
 
 type HubSection = "feedback" | "assignments";
@@ -135,6 +136,7 @@ function CoachingContent() {
     <header className={styles.header}><Link className={styles.brand} href="/">ORKEN.LIFE</Link><div className={styles.headerActions}><Link href="/habits"><ArrowLeft size={17} /> {uiText(" Навигатор")}</Link>{data && <CoachingNotifications role="client" onOpen={openNotification} />}</div></header>
     <section className={styles.intro}><span className={styles.badge}><MessageCircle size={14} /> Coaching Hub</span><h1>{uiText("Мой коуч")}</h1><p>{uiText("Обратная связь, задания и привычки, назначенные специалистом. Доступ к дневнику управляется отдельно.")}</p></section>
     {error && <p className={styles.error}>{error}</p>}{notice && <p className={styles.notice}>{notice}</p>}
+    {data && !showInvite && <CoachingTelegramSettings role="client" />}
     <ConnectionPanel slug={candidateSlug} inviteToken={inviteToken} requests={data?.connectionRequests ?? []} relationships={data?.relationships ?? []} loginRequired={loginRequired} onChanged={load}/>
 
     {booking && <section className={`${styles.panel} ${styles.stack}`}>

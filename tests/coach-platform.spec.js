@@ -79,6 +79,10 @@ async function installApiMocks(page, options = {}) {
   const assignments = clientDetail().assignments;
   const messages = clientDetail().messages;
   const notifications = { expert: [], client: [] };
+  const telegram = {
+    expert: { configured: true, linked: Boolean(options.telegramLinked), enabled: Boolean(options.telegramLinked), username: options.telegramLinked ? "expert_alerts" : null },
+    client: { configured: true, linked: Boolean(options.telegramLinked), enabled: Boolean(options.telegramLinked), username: options.telegramLinked ? "client_alerts" : null },
+  };
   function notify(role, kind, assignment) {
     notifications[role].unshift({
       id: kind, kind, relationshipId: "rel-1", personName: role === "client" ? "Анна Орлова" : "Клиент",
@@ -96,6 +100,13 @@ async function installApiMocks(page, options = {}) {
     const method = route.request().method();
     if (method === "OPTIONS") return fulfillJson(route, {});
     if (url.pathname === "/api/auth/guest") return fulfillJson(route, { sessionId: "session-1", guestToken: "guest-1" }, 201);
+    if (url.pathname === "/api/coach/telegram" || url.pathname === "/api/habits/coaching/telegram") {
+      const state = telegram[url.pathname.startsWith("/api/coach/") ? "expert" : "client"];
+      if (method === "PATCH") { state.enabled = route.request().postDataJSON().enabled; return fulfillJson(route, { ok: true }); }
+      if (method === "DELETE") { Object.assign(state, { linked: false, enabled: false, username: null }); return fulfillJson(route, { ok: true }); }
+      return fulfillJson(route, state);
+    }
+    if (url.pathname === "/api/coach/telegram/link-token") return fulfillJson(route, { configured: true, connectUrl: "https://t.me/test_bot?start=expert-test-token", expiresAt: "2027-01-15T00:00:00.000Z" });
     if (/^\/api\/(coach|habits\/coaching)\/notifications(?:\/read)?$/.test(url.pathname)) {
       const role = url.pathname.startsWith("/api/coach/") ? "expert" : "client";
       const items = notifications[role].filter(item => item.kind !== "DEADLINE_REMINDER" || assignments.some(task => task.id === "assigned-with-deadline" && task.status === "OPEN"));
@@ -423,4 +434,33 @@ test("coach without a package can invite a self-paying client and open package c
   await expect(page.getByRole("button", { name: "Подключить пакет" }).first()).toBeEnabled();
   await page.getByRole("button", { name: "Подключить пакет" }).first().click();
   await expect(page).toHaveURL(/subscription_checkout=mock/);
+});
+
+test("Telegram notification controls are separate and scoped to the expert and client", async ({ page }) => {
+  await installApiMocks(page, { telegramLinked: true });
+  await page.goto(`${appBase}/coach`);
+  await page.getByRole("button", { name: "Telegram", exact: true }).first().click();
+  const expert = page.getByRole("region", { name: "Уведомления в Telegram" });
+  await expect(expert.getByText("@expert_alerts")).toBeVisible();
+  const expertToggle = expert.getByRole("checkbox");
+  await expect(expertToggle).toBeChecked();
+  await expertToggle.click();
+  await expect(expertToggle).not.toBeChecked();
+
+  await page.goto(`${appBase}/habits/coaching`);
+  const client = page.getByRole("region", { name: "Уведомления в Telegram" });
+  await expect(client.getByText("@client_alerts")).toBeVisible();
+  const clientToggle = client.getByRole("checkbox");
+  await expect(clientToggle).toBeChecked();
+  await clientToggle.click();
+  await expect(clientToggle).not.toBeChecked();
+  await expect(client.getByRole("button", { name: "Отвязать Telegram" })).toHaveCount(0);
+
+  await page.goto(`${appBase}/coach`);
+  await page.getByRole("button", { name: "Telegram", exact: true }).first().click();
+  await expert.getByRole("button", { name: "Отвязать Telegram" }).click();
+  await expect(expert.getByRole("button", { name: "Подключить Telegram" })).toBeVisible();
+  await page.route("https://t.me/test_bot?start=expert-test-token", route => route.fulfill({ status: 200, body: "Telegram QA" }));
+  await expert.getByRole("button", { name: "Подключить Telegram" }).click();
+  await expect(page).toHaveURL("https://t.me/test_bot?start=expert-test-token");
 });

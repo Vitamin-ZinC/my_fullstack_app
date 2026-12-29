@@ -1,0 +1,12 @@
+.settings { display: grid; gap: 12px; margin: 0 0 16px; padding: 14px; border: 1px solid #263d4d; border-radius: 8px; background: #0e1a26; color: #b6c8d6; }
+.label, .actions, .actions label, .button { display: flex; align-items: center; gap: 8px; }
+.label { color: #ddecf4; }
+.label svg { color: #5cdaee; flex: 0 0 auto; }
+.label h2 { margin: 0; font-size: 15px; line-height: 1.4; }
+.actions { flex-wrap: wrap; column-gap: 14px; font-size: 14px; }
+.actions label { cursor: pointer; }
+.actions input { accent-color: #54d9ea; }
+.username { overflow-wrap: anywhere; min-width: 0; }
+.button { min-height: 36px; border: 1px solid #365566; border-radius: 8px; padding: 6px 10px; background: transparent; color: #d1f4fa; font: inherit; cursor: pointer; }
+.button:hover, .button:focus-visible { border-color: #5cdaee; }
+.button:disabled { opacity: .6; cursor: wait; }

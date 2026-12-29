@@ -1403,6 +1403,8 @@ export const englishCatalog: Record<string, string> = {
   "Напишите рекомендацию клиенту": "Write a recommendation to the client",
   "До": "Until",
   "Назначить задание": "Assign task",
+  "Срок выполнения": "Due date",
+  "Выполнить до {v0}": "Due by {v0}",
   "Встречи и доступность": "Meetings and availability",
   "Часовой пояс: {v0}": "Timezone: {v0}",
   "Добавить встречу": "Add meeting",

@@ -31,6 +31,8 @@ Catalog-initiated client applications and admin recommendations are described in
 - The Core token remains encrypted in `PartnerPortalSession` on the backend.
 - A coach can read a client only through an owned active relationship.
 - Metrics/habits consent and journal consent are independent.
+- After accepting an invitation, the client can exchange messages and complete assigned tasks in “My coach”. Experts can set an optional calendar deadline when assigning a task; both sides see the same date across time zones.
+- The client card can show separately consented metrics and journal entries from a Navigator program started after the invitation was accepted.
 - A paid coaching order creates a `PENDING` relationship. It becomes `ACTIVE` only after the client explicitly enables metrics/habits access; payment never grants data consent automatically.
 - Diagnostic reports, uploaded face images, audio, and raw diagnosis data are never loaded by coach endpoints.
 - Multiple coaches per client are supported through independent relationships and consents.

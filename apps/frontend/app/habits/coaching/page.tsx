@@ -9,6 +9,7 @@ import { ArrowLeft, CalendarDays, Check, ClipboardCheck, Gift, MessageCircle, Se
 import type { HabitCoachingHubResponse } from "@levelup/contracts";
 import { api, ApiRequestError } from "@/lib/api";
 import ConnectionPanel from "./ConnectionPanel";
+import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
 import styles from "../client-tools.module.css";
 
 type HubSection = "feedback" | "assignments";
@@ -143,7 +144,28 @@ function CoachingContent() {
 
         {hubSection === "feedback" && <section className={`${styles.panel} ${styles.stack}`}><div className={styles.feedbackHead}><div><h2>{uiText("Обратная связь от коуча")}</h2><p>{uiText("Здесь сохраняются рекомендации коуча и ваши ответы.")}</p></div><MessageCircle size={24} /></div>{relationship.messages.length > 0 ? relationship.messages.map((item) => <article className={`${styles.message} ${item.authorRole === "CLIENT" ? styles.mine : styles.fromCoach}`} key={item.id}><strong>{item.authorRole === "CLIENT" ? uiText("Ваш ответ") : relationship.coach.displayName}</strong><p>{item.text}</p><small>{formatDate(item.createdAt)}</small></article>) : <div className={styles.empty}>{uiText("Коуч ещё не оставил обратную связь.")}</div>}<div className={styles.replyComposer}><input className={styles.input} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={relationship.status === "ACTIVE" ? uiText("Ответить коучу") : uiText("Сначала подключите программу")} disabled={relationship.status !== "ACTIVE"} /><button className={styles.button} onClick={send} disabled={relationship.status !== "ACTIVE" || !message.trim()} aria-label={uiText("Отправить ответ")}><Send size={16} /> {uiText(" Отправить")}</button></div></section>}
 
-        {hubSection === "assignments" && <div className={styles.grid}><section className={`${styles.panel} ${styles.stack}`}><h2>{uiText("Задания")}</h2>{relationship.assignments.length ? relationship.assignments.map((assignment) => <article className={styles.task} key={assignment.id}><div className={styles.taskTop}><div><h3>{assignment.title}</h3><p>{assignment.details}</p></div>{assignment.status === "COMPLETED" ? <Check /> : <ClipboardCheck />}</div>{assignment.status === "OPEN" && <button className={styles.button} onClick={async () => { await api.completeCoachAssignment(assignment.id); await load(); }}>{uiText("Отметить выполненным")}</button>}</article>) : <div className={styles.empty}>{uiText("Активных заданий от коуча пока нет.")}</div>}</section><section className={`${styles.panel} ${styles.stack}`}><h2>{uiText("Привычки от коуча")}</h2>{relationship.habitAssignments.length ? relationship.habitAssignments.map((habit) => <article className={styles.task} key={habit.id}><span className={styles.badge}>{uiText("Назначено коучем")}</span><h3>{habit.title}</h3><p>{habit.practice}</p>{habit.status === "PROPOSED" && <div className={styles.actions}><button className={styles.button} onClick={async () => { await api.decideCoachHabit(habit.id, "accept"); await load(); }}><Check size={15} /> {uiText(" Принять")}</button><button className={`${styles.button} ${styles.secondary}`} onClick={async () => { await api.decideCoachHabit(habit.id, "decline"); await load(); }}><X size={15} /> {uiText(" Не сейчас")}</button></div>}</article>) : <div className={styles.empty}>{uiText("Коуч пока не назначил отдельную привычку.")}</div>}</section></div>}
+        {hubSection === "assignments" && <div className={styles.grid}>
+          <section className={`${styles.panel} ${styles.stack}`}>
+            <h2>{uiText("Задания")}</h2>
+            {relationship.assignments.length ? relationship.assignments.map(assignment => <article className={styles.task} key={assignment.id}>
+              <div className={styles.taskTop}>
+                <div><h3>{assignment.title}</h3><p>{assignment.details}</p><AssignmentDeadline dueAt={assignment.dueAt} /></div>
+                {assignment.status === "COMPLETED" ? <Check aria-label={uiText("Выполнено")} /> : <ClipboardCheck aria-hidden="true" />}
+              </div>
+              {assignment.status === "OPEN" && <button className={styles.button} onClick={async () => { await api.completeCoachAssignment(assignment.id); await load(); }}>{uiText("Отметить выполненным")}</button>}
+            </article>) : <div className={styles.empty}>{uiText("Активных заданий от коуча пока нет.")}</div>}
+          </section>
+          <section className={`${styles.panel} ${styles.stack}`}>
+            <h2>{uiText("Привычки от коуча")}</h2>
+            {relationship.habitAssignments.length ? relationship.habitAssignments.map(habit => <article className={styles.task} key={habit.id}>
+              <span className={styles.badge}>{uiText("Назначено коучем")}</span><h3>{habit.title}</h3><p>{habit.practice}</p>
+              {habit.status === "PROPOSED" && <div className={styles.actions}>
+                <button className={styles.button} onClick={async () => { await api.decideCoachHabit(habit.id, "accept"); await load(); }}><Check size={15} /> {uiText(" Принять")}</button>
+                <button className={`${styles.button} ${styles.secondary}`} onClick={async () => { await api.decideCoachHabit(habit.id, "decline"); await load(); }}><X size={15} /> {uiText(" Не сейчас")}</button>
+              </div>}
+            </article>) : <div className={styles.empty}>{uiText("Коуч пока не назначил отдельную привычку.")}</div>}
+          </section>
+        </div>}
 
         {relationship.rewards.length > 0 && <section className={`${styles.panel} ${styles.stack}`} style={{ marginTop: 18 }}><h2><Gift size={19} /> {uiText(" Награды коуча")}</h2>{relationship.rewards.map((reward) => <article className={styles.reward} key={reward.id}><div><h3>{reward.title}</h3><p>{reward.description}</p></div><strong>{reward.pointsCost} Points</strong><button className={styles.button} onClick={async () => { try { await api.redeemCoachReward(reward.id, relationship.relationshipId, crypto.randomUUID()); setNotice(uiText("Награда получена")); } catch (reason) { setError(reason instanceof Error ? reason.message : uiText("Не удалось получить награду")); } }}>{uiText("Получить")}</button></article>)}</section>}
       </>}

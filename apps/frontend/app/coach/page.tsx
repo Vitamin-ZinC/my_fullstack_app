@@ -10,6 +10,7 @@ import type { CoachClientDetail, CoachServiceOfferSummary, CoachWorkspaceRespons
 import { coachApi, partnerPortalApi } from "@/lib/api";
 import styles from "./coach.module.css";
 import ConnectionRequests from "@/components/coach/ConnectionRequests";
+import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
 import { OrkenGuide } from "@/components/OrkenGuide";
 import { useSiteText } from "@/lib/useSiteText";
 
@@ -160,16 +161,43 @@ function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlan
   const[msg,setMsg]=useState("");
   const[taskTitle,setTaskTitle]=useState("");
   const[task,setTask]=useState("");
+  const[taskDueDate,setTaskDueDate]=useState("");
+  const[assigning,setAssigning]=useState(false);
   const[habitTitle,setHabitTitle]=useState("");
   const[habitPractice,setHabitPractice]=useState("");
   const[section,setSection]=useState<ClientSection>("state");
 
-  useEffect(()=>setSection("state"),[selected?.client.relationshipId]);
+  useEffect(()=>{
+    setSection("state");
+    setMsg("");
+    setTaskTitle("");
+    setTask("");
+    setTaskDueDate("");
+    setHabitTitle("");
+    setHabitPractice("");
+  },[selected?.client.relationshipId]);
 
   async function invite(){try{const result=await coachApi.invite({email:email||undefined,funding});setLink(result.connectUrl);setNotice(uiText("Приглашение создано. Отправьте ссылку клиенту — она действует 14 дней."))}catch(e){setError(e instanceof Error?e.message:uiText("Не удалось создать приглашение"))}}
   async function open(id:string){try{setSelected(await coachApi.client(id))}catch(e){setError(e instanceof Error?e.message:uiText("Ошибка"))}}
   async function sendFeedback(){if(!selected||!msg.trim())return;try{await coachApi.message(selected.client.relationshipId,msg.trim());setMsg("");setNotice(uiText("Обратная связь отправлена и уже видна клиенту в разделе «Мой коуч»."));await open(selected.client.relationshipId)}catch(e){setError(e instanceof Error?e.message:uiText("Не удалось отправить обратную связь"))}}
-  async function addAssignment(){if(!selected||!taskTitle.trim()||!task.trim())return;try{await coachApi.assignment(selected.client.relationshipId,{title:taskTitle.trim(),details:task.trim()});setTaskTitle("");setTask("");setNotice(uiText("Задание назначено"));await open(selected.client.relationshipId)}catch(e){setError(e instanceof Error?e.message:uiText("Не удалось назначить задание"))}}
+  async function addAssignment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selected || selected.client.status !== "ACTIVE" || assigning || !taskTitle.trim() || !task.trim()) return;
+    setError("");
+    setAssigning(true);
+    try {
+      await coachApi.assignment(selected.client.relationshipId, {
+        title: taskTitle.trim(),
+        details: task.trim(),
+        ...(taskDueDate ? { dueAt: `${taskDueDate}T00:00:00.000Z` } : {})
+      });
+      setTaskTitle(""); setTask(""); setTaskDueDate("");
+      setNotice(uiText("Задание назначено"));
+      await open(selected.client.relationshipId);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : uiText("Не удалось назначить задание"));
+    } finally { setAssigning(false); }
+  }
   async function addHabit(){if(!selected||!habitTitle.trim()||!habitPractice.trim())return;try{await coachApi.habit(selected.client.relationshipId,{title:habitTitle.trim(),focus:habitTitle.trim(),practice:habitPractice.trim(),why:uiText("Поддерживает текущую цель работы с коучем")});setHabitTitle("");setHabitPractice("");setNotice(uiText("Привычка отправлена клиенту"));await open(selected.client.relationshipId)}catch(e){setError(e instanceof Error?e.message:uiText("Не удалось отправить привычку"))}}
 
   if(!selected)return <div className={styles.layout}><ClientsTable workspace={workspace} open={open}/><section className={`${styles.panel} ${styles.form}`}><h2>{uiText("Пригласить клиента")}</h2><p>{uiText("Клиент сам подтверждает доступ к состоянию и отдельно — к дневнику.")}</p>{!canUsePackage&&<div className={styles.packageHint}><Package size={19}/><div><strong>{workspace.subscription?uiText("В пакете нет свободных мест"):uiText("Пакет клиентов не подключён")}</strong><span>{uiText("Приглашение всё равно можно создать: выберите оплату клиентом или подключите пакет.")}</span></div><button className={`${styles.button} ${styles.secondary}`} onClick={openPlans}>{uiText("Выбрать пакет")}</button></div>}<label>{uiText("Email (необязательно)")}<input className={styles.control} value={email} onChange={e=>setEmail(e.target.value)} /></label><label>{uiText("Кто оплачивает доступ")}<select className={styles.select} value={funding} onChange={e=>setFunding(e.target.value as "COACH_PAID"|"CLIENT_PAID")}><option value="COACH_PAID" disabled={!canUsePackage}>{uiText("Коуч, из пакета мест")}{!canUsePackage?uiText(" — недоступно"):""}</option><option value="CLIENT_PAID">{uiText("Клиент самостоятельно")}</option></select></label><small className={styles.fieldHelp}>{funding==="COACH_PAID"?uiText("После принятия приглашения клиент займёт одно место в вашем пакете."):uiText("Место в пакете не расходуется. Клиент сможет оплатить обычный тариф ORKEN самостоятельно.")}</small><button className={styles.button} onClick={invite}><Plus size={17}/> {uiText(" Создать приглашение")}</button>{link&&<div className={styles.stack}><label>{uiText("Ссылка для клиента")}<input className={styles.control} readOnly value={link}/></label><button className={`${styles.button} ${styles.secondary}`} onClick={()=>navigator.clipboard.writeText(link)}><Link2 size={16}/> {uiText(" Скопировать ссылку")}</button></div>}</section></div>;
@@ -197,7 +225,38 @@ function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlan
 
     {section==="feedback"&&<div className={styles.feedbackLayout}><section className={`${styles.panel} ${styles.stack}`}><div className={styles.sectionHead}><div><h2>{uiText("История обратной связи")}</h2><p>{uiText("Ваш текст сразу появляется у клиента в разделе «Мой коуч».")}</p></div><MessageSquare size={22}/></div>{selected.messages.length?selected.messages.map(item=><article className={`${styles.feedbackItem} ${item.authorRole==="CLIENT"?styles.fromClient:""}`} key={item.id}><div className={styles.messageMeta}><strong>{item.authorRole==="CLIENT"?uiText("Ответ клиента"):uiText("От вас")}</strong><small>{date(item.createdAt)}</small></div><p>{item.text}</p></article>):<div className={styles.empty}>{uiText("Обратной связи пока нет. Напишите первое сообщение справа.")}</div>}</section><section className={`${styles.panel} ${styles.form}`}><h2>{uiText("Новая обратная связь")}</h2><p>{uiText("Сформулируйте наблюдение, рекомендацию или следующий шаг для клиента.")}</p><label>{uiText("Текст")}<textarea className={styles.textarea} value={msg} onChange={e=>setMsg(e.target.value)} placeholder={uiText("Например: на этой неделе ясность стала устойчивее. Сохрани текущий ритм и обрати внимание...")}/></label><button className={styles.button} disabled={selected.client.status!=="ACTIVE"||!msg.trim()} onClick={sendFeedback}><Send size={16}/> {uiText(" Отправить клиенту")}</button>{selected.client.status!=="ACTIVE"&&<div className={styles.notice}>{uiText("Отправка станет доступна после активации программы.")}</div>}</section></div>}
 
-    {section==="assignments"&&<div className={styles.assignmentGrid}><section className={`${styles.panel} ${styles.stack}`}><h2>{uiText("Текущие задания")}</h2>{selected.assignments.length?selected.assignments.map(item=><article className={styles.itemCard} key={item.id}><div className={styles.itemTop}><div><span className={styles.badge}>{item.status==="OPEN"?uiText("Открыто"):uiText("Выполнено")}</span><h3>{item.title}</h3></div>{item.status==="COMPLETED"&&<Check size={18}/>}</div><p>{item.details}</p></article>):<div className={styles.empty}>{uiText("Заданий пока нет.")}</div>}<h2>{uiText("Привычки от вас")}</h2>{selected.habitAssignments.length?selected.habitAssignments.map(item=><article className={styles.itemCard} key={item.id}><span className={styles.badge}>{item.status}</span><h3>{item.title}</h3><p>{item.practice}</p></article>):<div className={styles.empty}>{uiText("Авторских привычек пока нет.")}</div>}</section><section className={`${styles.panel} ${styles.stack}`}><div className={styles.formBlock}><h2>{uiText("Новое задание")}</h2><input className={styles.control} value={taskTitle} onChange={e=>setTaskTitle(e.target.value)} placeholder={uiText("Название задания")}/><textarea className={styles.textarea} value={task} onChange={e=>setTask(e.target.value)} placeholder={uiText("Что нужно сделать")}/><button className={`${styles.button} ${styles.secondary}`} disabled={selected.client.status!=="ACTIVE"||!taskTitle.trim()||!task.trim()} onClick={addAssignment}><ClipboardList size={16}/> {uiText(" Назначить")}</button></div><div className={styles.formBlock}><h2>{uiText("Авторская привычка")}</h2><input className={styles.control} value={habitTitle} onChange={e=>setHabitTitle(e.target.value)} placeholder={uiText("Название привычки")}/><textarea className={styles.textarea} value={habitPractice} onChange={e=>setHabitPractice(e.target.value)} placeholder={uiText("Практика и мягкий шаг")}/><button className={`${styles.button} ${styles.secondary}`} disabled={selected.client.status!=="ACTIVE"||!habitTitle.trim()||!habitPractice.trim()} onClick={addHabit}><Plus size={16}/> {uiText(" Отправить привычку")}</button></div></section></div>}
+    {section==="assignments"&&<div className={styles.assignmentGrid}>
+      <section className={`${styles.panel} ${styles.stack}`}>
+        <h2>{uiText("Текущие задания")}</h2>
+        {selected.assignments.length ? selected.assignments.map(item=><article className={styles.itemCard} key={item.id}>
+          <div className={styles.itemTop}>
+            <div><span className={styles.badge}>{item.status==="OPEN"?uiText("Открыто"):uiText("Выполнено")}</span><h3>{item.title}</h3></div>
+            {item.status==="COMPLETED"&&<Check size={18}/>}</div>
+          <p>{item.details}</p><AssignmentDeadline dueAt={item.dueAt}/>
+        </article>) : <div className={styles.empty}>{uiText("Заданий пока нет.")}</div>}
+        <h2>{uiText("Привычки от вас")}</h2>
+        {selected.habitAssignments.length ? selected.habitAssignments.map(item=><article className={styles.itemCard} key={item.id}>
+          <span className={styles.badge}>{item.status}</span><h3>{item.title}</h3><p>{item.practice}</p>
+        </article>) : <div className={styles.empty}>{uiText("Авторских привычек пока нет.")}</div>}
+      </section>
+      <section className={`${styles.panel} ${styles.stack}`}>
+        <form className={styles.formBlock} onSubmit={addAssignment}>
+          <h2>{uiText("Новое задание")}</h2>
+          <label>{uiText("Название задания")}<input className={styles.control} minLength={2} maxLength={180} required value={taskTitle} onChange={e=>setTaskTitle(e.target.value)}/></label>
+          <label>{uiText("Что нужно сделать")}<textarea className={styles.textarea} minLength={2} maxLength={5000} required value={task} onChange={e=>setTask(e.target.value)}/></label>
+          <label>{uiText("Срок выполнения")} <small className={styles.fieldHelp}>({uiText("необязательно")})</small>
+            <input className={styles.control} type="date" value={taskDueDate} onChange={e=>setTaskDueDate(e.target.value)}/>
+          </label>
+          <button type="submit" className={`${styles.button} ${styles.secondary}`} disabled={assigning||selected.client.status!=="ACTIVE"||!taskTitle.trim()||!task.trim()}><ClipboardList size={16}/> {uiText("Назначить задание")}</button>
+        </form>
+        <div className={styles.formBlock}>
+          <h2>{uiText("Авторская привычка")}</h2>
+          <input className={styles.control} value={habitTitle} onChange={e=>setHabitTitle(e.target.value)} placeholder={uiText("Название привычки")}/>
+          <textarea className={styles.textarea} value={habitPractice} onChange={e=>setHabitPractice(e.target.value)} placeholder={uiText("Практика и мягкий шаг")}/>
+          <button className={`${styles.button} ${styles.secondary}`} disabled={selected.client.status!=="ACTIVE"||!habitTitle.trim()||!habitPractice.trim()} onClick={addHabit}><Plus size={16}/> {uiText(" Отправить привычку")}</button>
+        </div>
+      </section>
+    </div>}
   </div>
 }
 function StateChart({points}:{points:Array<{date:string;energy:number;clarity:number;stability:number}>}){

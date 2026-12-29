@@ -254,11 +254,24 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
     const context = await requireCoach(request, reply);
     if (!context) return;
     const { relationshipId } = relationshipSchema.parse(request.params);
-    const relationship = await loadCoachClient(context.profile.id, relationshipId);
-    if (!relationship) return reply.code(404).send({ error: "Клиент не найден" });
+    const stored = await loadCoachClient(context.profile.id, relationshipId);
+    if (!stored) return reply.code(404).send({ error: "Клиент не найден" });
+    const metricsAllowed = stored.status === "ACTIVE" && Boolean(stored.metricsConsentAt);
+    const journalAllowed = stored.status === "ACTIVE" && Boolean(stored.journalConsentAt);
+    // An invite can be accepted before the client creates a Navigator program.
+    const habitProgram = stored.habitProgram ?? (metricsAllowed || journalAllowed
+      ? await prisma.habitProgram.findFirst({
+        where: { userId: stored.userId, status: "ACTIVE" },
+        orderBy: { createdAt: "desc" },
+        include: {
+          ...coachDetailProgram,
+          dailyMetrics: metricsAllowed ? coachDetailProgram.dailyMetrics : false,
+          enrollments: metricsAllowed ? coachDetailProgram.enrollments : false,
+          insights: journalAllowed ? coachDetailProgram.insights : false
+        }
+      }) : null);
+    const relationship = { ...stored, habitProgram };
     const client = serializeCoachClient(relationship);
-    const metricsAllowed = client.status === "ACTIVE" && client.metricsConsent;
-    const journalAllowed = client.status === "ACTIVE" && client.journalConsent;
     return {
       client,
       metrics: metricsAllowed ? metricPoints(relationship.habitProgram?.dailyMetrics ?? []) : [],
@@ -751,10 +764,25 @@ function registerClientCoachingRoutes(app: FastifyInstance) {
     try {
       const relationship = await prisma.$transaction(async (tx) => {
         await lockCoachClients(tx, invite.coachProfileId);
+        const claimed = await tx.coachClientInvite.updateMany({
+          where: { id: invite.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+          data: { acceptedAt: new Date() }
+        });
+        if (!claimed.count) throw new Error("COACH_INVITE_UNAVAILABLE");
         const duplicate = await tx.coachClientRelationship.findFirst({ where: { coachProfileId: invite.coachProfileId, userId: session.userId!, status: { in: ["PENDING", "ACTIVE"] } } });
         if (duplicate) {
-          await tx.coachClientInvite.update({ where: { id: invite.id }, data: { acceptedAt: new Date(), relationshipId: duplicate.id } });
-          return duplicate;
+          const current = duplicate.status === "PENDING" ? await tx.coachClientRelationship.update({
+            where: { id: duplicate.id },
+            data: {
+              status: "ACTIVE",
+              startedAt: duplicate.startedAt ?? new Date(),
+              metricsConsentAt: duplicate.metricsConsentAt ?? new Date(),
+              journalConsentAt: body.journalConsent ? duplicate.journalConsentAt ?? new Date() : null,
+              consentRevokedAt: null
+            }
+          }) : duplicate;
+          await tx.coachClientInvite.update({ where: { id: invite.id }, data: { relationshipId: current.id } });
+          return current;
         }
         if (invite.funding === "COACH_PAID") {
           const now = new Date();
@@ -773,11 +801,12 @@ function registerClientCoachingRoutes(app: FastifyInstance) {
         }
         const program = await tx.habitProgram.findFirst({ where: { userId: session.userId!, status: "ACTIVE" }, orderBy: { createdAt: "desc" } });
         const created = await tx.coachClientRelationship.create({ data: { coachProfileId: invite.coachProfileId, userId: session.userId!, habitProgramId: program?.id, funding: invite.funding === "CLIENT_PAID" ? "SELF_FUNDED" : invite.funding, status: "ACTIVE", metricsConsentAt: new Date(), journalConsentAt: body.journalConsent ? new Date() : null, startedAt: new Date() } });
-        await tx.coachClientInvite.update({ where: { id: invite.id }, data: { acceptedAt: new Date(), relationshipId: created.id } });
+        await tx.coachClientInvite.update({ where: { id: invite.id }, data: { relationshipId: created.id } });
         return created;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       return reply.code(201).send({ relationshipId: relationship.id, status: relationship.status });
     } catch (error) {
+      if (error instanceof Error && error.message === "COACH_INVITE_UNAVAILABLE") return reply.code(404).send({ error: "Приглашение не найдено или устарело" });
       if (error instanceof Error && error.message === "COACH_SLOT_UNAVAILABLE") return reply.code(409).send({ error: "У коуча сейчас нет свободного места" });
       if ((error as { code?: string })?.code === "P2034") return reply.code(409).send({ error: "Место изменилось. Повторите подключение" });
       throw error;
@@ -1223,12 +1252,18 @@ async function ownedRelationship(coachProfileId: string, relationshipId: string)
   return prisma.coachClientRelationship.findFirst({ where: { id: relationshipId, coachProfileId, status: "ACTIVE" } });
 }
 
+const coachDetailProgram = {
+  dailyMetrics: { orderBy: { date: "desc" }, take: 90 },
+  insights: { orderBy: { createdAt: "desc" }, take: 200, include: { enrollment: { select: { title: true } } } },
+  enrollments: { include: { checkins: { orderBy: { date: "desc" }, take: 90 } } }
+} satisfies Prisma.HabitProgramInclude;
+
 async function loadCoachClient(coachProfileId: string, relationshipId: string) {
   return prisma.coachClientRelationship.findFirst({
     where: { id: relationshipId, coachProfileId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
     include: {
       user: { select: { id: true, email: true, name: true, avatarUrl: true } },
-      habitProgram: { include: { dailyMetrics: { orderBy: { date: "desc" }, take: 90 }, insights: { orderBy: { createdAt: "desc" }, take: 200, include: { enrollment: { select: { title: true } } } }, enrollments: { include: { checkins: { orderBy: { date: "desc" }, take: 90 } } } } },
+      habitProgram: { include: coachDetailProgram },
       messages: { orderBy: { createdAt: "asc" }, take: 200 },
       assignments: { orderBy: { createdAt: "desc" }, take: 100 },
       habitAssignments: { orderBy: { createdAt: "desc" }, take: 100 }

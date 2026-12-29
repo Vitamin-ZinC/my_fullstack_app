@@ -119,6 +119,8 @@
 .itemCard p { margin: 0; color: #9eafc2; line-height: 1.5; }
 .formBlock { display: grid; gap: 10px; padding-bottom: 18px; border-bottom: 1px solid #1c2f44; }
 .formBlock:last-child { padding-bottom: 0; border-bottom: 0; }
+.formBlock label { display: grid; gap: 5px; }
+.formBlock input[type="date"] { min-width: 0; color-scheme: dark; }
 .insightCard { padding: 14px; border: 1px solid #223950; border-left: 3px solid #16cee8; background: #08131f; border-radius: 6px; }
 .insightCard p { margin: 0 0 8px; line-height: 1.55; color: #d4e2f1; }
 .insightCard small { color: #8094aa; }

@@ -829,7 +829,12 @@ export const coachApi = {
     if (!res.ok) throw new Error(await res.text());
     return res.json() as Promise<{ avatarUrl: string; profile: unknown }>;
   },
-  client: (relationshipId: string) => request<CoachClientDetail>(`/api/coach/clients/${encodeURIComponent(relationshipId)}`),
+  client: (relationshipId: string, options?: { journal?: boolean; signal?: AbortSignal }) => request<CoachClientDetail>(
+    `/api/coach/clients/${encodeURIComponent(relationshipId)}?journal=${options?.journal ? "1" : "0"}`, { cache: "no-store", signal: options?.signal }
+  ),
+  journalStream: (relationshipId: string) => new EventSource(
+    `${API_URL}/api/coach/clients/${encodeURIComponent(relationshipId)}/journal-stream`, { withCredentials: true }
+  ),
   invite: (payload: { email?: string; funding: "COACH_PAID" | "CLIENT_PAID" }) => request<{ inviteId: string; connectUrl: string; expiresAt: string }>("/api/coach/invites", { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify(payload) }),
   message: (relationshipId: string, text: string) => request<{ message: unknown }>(`/api/coach/clients/${encodeURIComponent(relationshipId)}/messages`, { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify({ text }) }),
   assignment: (relationshipId: string, payload: { title: string; details: string; dueAt?: string | null }) => request<{ assignment: unknown }>(`/api/coach/clients/${encodeURIComponent(relationshipId)}/assignments`, { method: "POST", headers: partnerPortalWriteHeaders(), body: JSON.stringify(payload) }),

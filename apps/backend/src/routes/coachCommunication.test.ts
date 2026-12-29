@@ -33,6 +33,7 @@ test("coach reads a late-created Navigator only with the corresponding separate 
   const headers = { cookie: `orken_partner_session=${session.rawSessionToken}` };
   const now = new Date();
   let journalConsentAt: Date | null = null;
+  let includeJournal = true;
   let lookups = 0;
   stub(t, prisma.coachClientRelationship, "findFirst", async ({ where }) => {
     assert.equal(where.coachProfileId, profile.id);
@@ -45,7 +46,7 @@ test("coach reads a late-created Navigator only with the corresponding separate 
   stub(t, prisma.habitProgram, "findFirst", async ({ where, include }) => {
     lookups++;
     assert.deepEqual(where, { userId: "client-1", status: "ACTIVE" });
-    assert.equal(Boolean(include.insights), Boolean(journalConsentAt));
+    assert.equal(Boolean(include.insights), includeJournal && Boolean(journalConsentAt));
     return {
       dailyMetrics: [{ date: now, energy: 7, clarity: 8, stability: 9 }],
       enrollments: [],
@@ -60,10 +61,15 @@ test("coach reads a late-created Navigator only with the corresponding separate 
   assert.deepEqual(hidden.json().insights, []);
   journalConsentAt = now;
   assert.equal((await read()).json().insights[0].text, "Shared insight");
+  includeJournal = false;
+  const summary = await app.inject({ url: "/api/coach/clients/rel-1?journal=0", headers });
+  assert.equal(summary.json().client.journalConsent, true);
+  assert.deepEqual(summary.json().insights, []);
+  includeJournal = true;
   journalConsentAt = null;
   assert.deepEqual((await read()).json().insights, []);
   assert.equal((await app.inject({ url: "/api/coach/clients/other", headers })).statusCode, 404);
-  assert.equal(lookups, 3);
+  assert.equal(lookups, 4);
 });
 
 test("accepting an invite activates the existing pending relationship once without opening the journal", async t => {
@@ -106,4 +112,66 @@ test("accepting an invite activates the existing pending relationship once witho
   assert.deepEqual(response.json(), { relationshipId: "rel-1", status: "ACTIVE" });
   assert.equal((await accept()).statusCode, 404);
   assert.equal(activated, 1);
+});
+
+test("revoking journal consent pushes a denial to the owning coach's open stream", async t => {
+  const profile = { id: "coach-1", partnerCorePartnerId: "partner-1", displayName: "Coach", status: "APPROVED" };
+  let storedSession: any;
+  stub(t, prisma.partnerPortalSession, "create", async ({ data }) => (storedSession = { id: "session", ...data }));
+  stub(t, prisma.partnerPortalSession, "findFirst", async () => storedSession);
+  stub(t, prisma.partnerPortalSession, "update", async () => storedSession);
+  stub(t, prisma.coachProfile, "findUnique", async () => profile);
+  const session = await createPartnerPortalSession({ sessionToken: "test-core", expiresIn: 1800, partner: { id: profile.partnerCorePartnerId, displayName: profile.displayName, status: "APPROVED" } });
+  const headers = { cookie: `orken_partner_session=${session.rawSessionToken}` };
+  const client = { id: "client-session", userId: "client-1", guestToken: "guest", locale: "ru" };
+  const relationship = {
+    id: "rel-1", coachProfileId: profile.id, userId: client.userId, status: "ACTIVE", startedAt: new Date(),
+    metricsConsentAt: new Date(), journalConsentAt: new Date() as Date | null
+  };
+  stub(t, prisma.session, "findFirst", async () => client);
+  stub(t, prisma.habitProgram, "findFirst", async () => ({ id: "program-1" }));
+  stub(t, prisma.coachClientRelationship, "findFirst", async ({ where }) => {
+    assert.ok(where.coachProfileId === profile.id || where.userId === client.userId);
+    return where.id === relationship.id ? { ...relationship } : null;
+  });
+  stub(t, prisma.coachClientRelationship, "update", async ({ data }) => Object.assign(relationship, data));
+
+  const app = await appFor(t);
+  assert.equal((await app.inject({ url: "/api/coach/clients/other/journal-stream", headers })).statusCode, 404);
+  assert.equal((await app.inject({ url: "/api/coach/clients/rel-1/journal-stream" })).statusCode, 401);
+  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  const response = await fetch(url + "/api/coach/clients/rel-1/journal-stream", { headers, signal: AbortSignal.timeout(3000) });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
+  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  assert.equal(response.headers.get("x-accel-buffering"), "no");
+  assert.ok(response.body);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const next = async () => {
+    for (;;) {
+      const end = buffer.indexOf("\n\n");
+      if (end >= 0) {
+        const event = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (event.startsWith("data: ")) return JSON.parse(event.slice(6));
+        continue;
+      }
+      const { done, value } = await reader.read();
+      assert.equal(done, false);
+      buffer += decoder.decode(value, { stream: true });
+    }
+  };
+  try {
+    assert.deepEqual(await next(), { allowed: true });
+    const revoke = await app.inject({
+      method: "PATCH", url: "/api/habits/coaching/rel-1/consent",
+      headers: { "x-session-id": client.id, "x-guest-token": client.guestToken },
+      payload: { metricsConsent: true, journalConsent: false }
+    });
+    assert.equal(revoke.statusCode, 200);
+    assert.equal(revoke.json().metricsConsent, true);
+    assert.deepEqual(await next(), { allowed: false });
+  } finally { await reader.cancel(); }
 });

@@ -80,6 +80,23 @@ async function installApiMocks(page, options = {}) {
   const messages = clientDetail().messages;
   let coachLoggedOut = false;
   let selectedPlanId = "plan-5";
+  await page.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    window.EventSource = class {
+      constructor(url, options) {
+        if (!new URL(url, location.href).pathname.endsWith("/journal-stream")) return new NativeEventSource(url, options);
+        window.qaJournalEvent = allowed => {
+          if (this.closed) return;
+          if (allowed === null) this.onerror?.();
+          else this.onmessage?.({ data: JSON.stringify({ allowed }) });
+        };
+        fetch(url, { credentials: "include" }).then(res => res.json()).then(data => {
+          if (!this.closed) this.onmessage?.({ data: JSON.stringify(data) });
+        }).catch(() => this.onerror?.());
+      }
+      close() { this.closed = true; }
+    };
+  });
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -103,9 +120,11 @@ async function installApiMocks(page, options = {}) {
     if (url.pathname === "/api/coach/subscription/portal" && method === "POST") return fulfillJson(route, { url: `${appBase}/coach?billing=returned` });
     if (url.pathname === "/api/partners/portal/logout" && method === "POST") { coachLoggedOut = true; return fulfillJson(route, { ok: true }); }
     if (url.pathname === "/api/coach/invites" && method === "POST") return fulfillJson(route, { inviteId: "invite-1", connectUrl: `${appBase}/habits/coaching?coach_invite=invite-token`, expiresAt: "2026-08-27T10:00:00.000Z" }, 201);
+    if (url.pathname === "/api/coach/clients/rel-1/journal-stream") return fulfillJson(route, { allowed: !options.invitation || journalConsent });
     if (url.pathname === "/api/coach/clients/rel-1" && method === "GET") {
       const detail = clientDetail();
       if (options.invitation && !journalConsent) { detail.client.journalConsent = false; detail.insights = []; }
+      if (url.searchParams.get("journal") === "0") detail.insights = [];
       return fulfillJson(route, { ...detail, assignments, messages });
     }
     if (url.pathname === "/api/coach/clients/rel-1/messages" && method === "POST") {
@@ -143,13 +162,19 @@ async function installApiMocks(page, options = {}) {
     if (url.pathname === "/api/coach/attribution") return fulfillJson(route, { captured: true });
     return fulfillJson(route, { error: `Unmocked ${method} ${url.pathname}` }, 404);
   });
+  return {
+    async journalEvent(allowed) {
+      if (allowed !== null) journalConsent = allowed;
+      await page.evaluate(value => window.qaJournalEvent(value), allowed);
+    }
+  };
 }
 
 test.describe("coaching with a calendar deadline", () => {
   test.use({ timezoneId: "America/Los_Angeles", viewport: { width: 390, height: 844 } });
 
   test("accepted invitation unlocks communication and preserves the same due date on both sides", async ({ page }) => {
-    await installApiMocks(page, { invitation: true });
+    const mock = await installApiMocks(page, { invitation: true });
     await page.goto(`${appBase}/coach`);
     await page.getByRole("button", { name: "Клиенты" }).first().click();
     await expect(page.getByRole("heading", { name: "Здесь появятся ваши клиенты" })).toBeVisible();
@@ -204,6 +229,17 @@ test.describe("coaching with a calendar deadline", () => {
     await expect(page.getByText("Начну сегодня")).toBeVisible();
     await page.getByRole("button", { name: /Задания и привычки/ }).click();
     await expect(coachTask.getByText("Выполнено", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /Инсайты/ }).click();
+    const insight = page.getByText(/получилось остановиться/);
+    await expect(insight).toBeVisible();
+    await mock.journalEvent(null);
+    await expect(insight).toHaveCount(0);
+    await mock.journalEvent(true);
+    await expect(insight).toBeVisible();
+    await mock.journalEvent(false);
+    await expect(insight).toHaveCount(0);
+    await expect(page.getByText(/Дневник закрыт/)).toBeVisible();
   });
 });
 

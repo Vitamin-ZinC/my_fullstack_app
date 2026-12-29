@@ -33,6 +33,7 @@ Catalog-initiated client applications and admin recommendations are described in
 - Metrics/habits consent and journal consent are independent.
 - After accepting an invitation, the client can exchange messages and complete assigned tasks in “My coach”. Experts can set an optional calendar deadline when assigning a task; both sides see the same date across time zones.
 - The client card can show separately consented metrics and journal entries from a Navigator program started after the invitation was accepted.
+- Signed-in experts receive journal access changes while the client card is open. The stream carries access state only, not journal contents. The client card clears its journal on revocation or loss of the stream and ignores responses from an earlier grant.
 - A paid coaching order creates a `PENDING` relationship. It becomes `ACTIVE` only after the client explicitly enables metrics/habits access; payment never grants data consent automatically.
 - Diagnostic reports, uploaded face images, audio, and raw diagnosis data are never loaded by coach endpoints.
 - Multiple coaches per client are supported through independent relationships and consents.
@@ -57,6 +58,7 @@ Coach workspace:
 - `POST /api/coach/profile/avatar`
 - `POST /api/coach/attribution`
 - `GET /api/coach/clients/:relationshipId`
+- `GET /api/coach/clients/:relationshipId/journal-stream`
 - `POST /api/coach/invites`
 - `POST /api/coach/clients/:relationshipId/messages`
 - `POST /api/coach/clients/:relationshipId/assignments`

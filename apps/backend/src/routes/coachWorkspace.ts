@@ -9,6 +9,7 @@ import { z } from "zod";
 import { env } from "../env.js";
 import { getRequestedLocale, requireAdmin, requireUserSession, writeAdminAudit } from "../lib/auth.js";
 import { prisma } from "../lib/prisma.js";
+import { notifyCoachJournal, subscribeCoachJournal } from "../services/coachJournalEvents.js";
 import { validatePhotoBuffer } from "../services/imageValidation.js";
 import { createImageUploadKey, writeUploadBuffer } from "../services/media.js";
 import {
@@ -254,10 +255,12 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
     const context = await requireCoach(request, reply);
     if (!context) return;
     const { relationshipId } = relationshipSchema.parse(request.params);
-    const stored = await loadCoachClient(context.profile.id, relationshipId);
+    const { journal } = z.object({ journal: z.enum(["0", "1"]).optional() }).parse(request.query ?? {});
+    const includeJournal = journal !== "0";
+    const stored = await loadCoachClient(context.profile.id, relationshipId, includeJournal);
     if (!stored) return reply.code(404).send({ error: "Клиент не найден" });
     const metricsAllowed = stored.status === "ACTIVE" && Boolean(stored.metricsConsentAt);
-    const journalAllowed = stored.status === "ACTIVE" && Boolean(stored.journalConsentAt);
+    const journalAllowed = includeJournal && stored.status === "ACTIVE" && Boolean(stored.journalConsentAt);
     // An invite can be accepted before the client creates a Navigator program.
     const habitProgram = stored.habitProgram ?? (metricsAllowed || journalAllowed
       ? await prisma.habitProgram.findFirst({
@@ -272,6 +275,7 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
       }) : null);
     const relationship = { ...stored, habitProgram };
     const client = serializeCoachClient(relationship);
+    reply.header("Cache-Control", "private, no-store");
     return {
       client,
       metrics: metricsAllowed ? metricPoints(relationship.habitProgram?.dailyMetrics ?? []) : [],
@@ -288,6 +292,59 @@ export async function coachWorkspaceRoutes(app: FastifyInstance) {
       habitAssignments: relationship.habitAssignments.map(serializeCoachHabitAssignment),
       correlations: metricsAllowed ? calculateHabitCorrelations(relationship.habitProgram) : []
     };
+  });
+
+  app.get("/api/coach/clients/:relationshipId/journal-stream", async (request, reply) => {
+    const context = await requireCoach(request, reply);
+    if (!context) return;
+    const { relationshipId } = relationshipSchema.parse(request.params);
+    const where = { id: relationshipId, coachProfileId: context.profile.id };
+    const owned = await prisma.coachClientRelationship.findFirst({ where, select: { id: true } });
+    if (!owned) return reply.code(404).send({ error: "Клиент не найден" });
+
+    reply.header("Content-Type", "text/event-stream; charset=utf-8");
+    reply.header("Cache-Control", "private, no-store, no-transform");
+    reply.header("X-Accel-Buffering", "no");
+    reply.hijack();
+    const stream = reply.raw;
+    for (const [name, value] of Object.entries(reply.getHeaders())) {
+      if (value !== undefined) stream.setHeader(name, value);
+    }
+    stream.writeHead(200);
+    stream.write("retry: 1500\n\n");
+
+    let active = true;
+    let generation = 0;
+    const send = (allowed: boolean) => {
+      if (active && !stream.destroyed && !stream.write(`data: ${JSON.stringify({ allowed })}\n\n`)) stream.destroy();
+    };
+    const refresh = async () => {
+      const read = ++generation;
+      try {
+        const row = await prisma.coachClientRelationship.findFirst({ where, select: { status: true, journalConsentAt: true } });
+        if (read === generation) send(row?.status === "ACTIVE" && Boolean(row.journalConsentAt));
+      } catch {
+        if (read === generation) send(false);
+      }
+    };
+    const unsubscribe = subscribeCoachJournal(relationshipId, revoked => {
+      if (revoked) {
+        generation++;
+        send(false);
+      }
+      void refresh();
+    });
+    const heartbeat = setInterval(() => void refresh(), 5000);
+    const expires = setTimeout(() => stream.end(), Math.max(0, context.session.expiresAt.getTime() - Date.now()));
+    heartbeat.unref();
+    expires.unref();
+    stream.once("close", () => {
+      active = false;
+      clearInterval(heartbeat);
+      clearTimeout(expires);
+      unsubscribe();
+    });
+    void refresh();
   });
 
   app.post("/api/coach/invites", async (request, reply) => {
@@ -834,6 +891,7 @@ function registerClientCoachingRoutes(app: FastifyInstance) {
         ...(program ? { habitProgramId: program.id } : {})
       }
     });
+    notifyCoachJournal(updated.id, updated.status !== "ACTIVE" || !updated.journalConsentAt);
     return { relationshipId: updated.id, status: updated.status, metricsConsent: Boolean(updated.metricsConsentAt), journalConsent: Boolean(updated.journalConsentAt) };
   });
 
@@ -1258,12 +1316,12 @@ const coachDetailProgram = {
   enrollments: { include: { checkins: { orderBy: { date: "desc" }, take: 90 } } }
 } satisfies Prisma.HabitProgramInclude;
 
-async function loadCoachClient(coachProfileId: string, relationshipId: string) {
+async function loadCoachClient(coachProfileId: string, relationshipId: string, includeJournal: boolean) {
   return prisma.coachClientRelationship.findFirst({
     where: { id: relationshipId, coachProfileId, status: { in: ["PENDING", "ACTIVE", "PAUSED"] } },
     include: {
       user: { select: { id: true, email: true, name: true, avatarUrl: true } },
-      habitProgram: { include: coachDetailProgram },
+      habitProgram: { include: { ...coachDetailProgram, insights: includeJournal ? coachDetailProgram.insights : false } },
       messages: { orderBy: { createdAt: "asc" }, take: 200 },
       assignments: { orderBy: { createdAt: "desc" }, take: 100 },
       habitAssignments: { orderBy: { createdAt: "desc" }, take: 100 }

@@ -25,11 +25,15 @@ import { telegramRoutes } from "./routes/telegram.js";
 import { telegramCommunityRoutes } from "./routes/telegramCommunity.js";
 import { runCoachCommerceMaintenance } from "./services/coachCommerce.js";
 import { sendPendingWelcomeEmails } from "./services/accountEmail.js";
+import { connectCoachJournalRelay } from "./services/coachJournalEvents.js";
+import { redis } from "./lib/queue.js";
 
 const app = Fastify({
   logger: true,
   bodyLimit: 10 * 1024 * 1024,
 });
+const disconnectCoachJournalRelay = connectCoachJournalRelay(redis);
+app.addHook("onClose", async () => { disconnectCoachJournalRelay(); });
 
 await app.register(cors, {
   origin: [env.APP_ORIGIN, ...(env.PARTNER_PORTAL_ORIGIN ? [env.PARTNER_PORTAL_ORIGIN] : [])],

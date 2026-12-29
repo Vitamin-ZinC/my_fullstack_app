@@ -11,6 +11,7 @@ import { coachApi, partnerPortalApi } from "@/lib/api";
 import styles from "./coach.module.css";
 import ConnectionRequests from "@/components/coach/ConnectionRequests";
 import AssignmentDeadline from "@/components/coach/AssignmentDeadline";
+import { useCoachJournal } from "@/components/coach/useCoachJournal";
 import { OrkenGuide } from "@/components/OrkenGuide";
 import { useSiteText } from "@/lib/useSiteText";
 
@@ -166,6 +167,7 @@ function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlan
   const[habitTitle,setHabitTitle]=useState("");
   const[habitPractice,setHabitPractice]=useState("");
   const[section,setSection]=useState<ClientSection>("state");
+  const journal = useCoachJournal(selected?.client.relationshipId, section === "insights");
 
   useEffect(()=>{
     setSection("state");
@@ -205,14 +207,14 @@ function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlan
   const clientName=selected.client.name||selected.client.email;
   const sections:Array<[ClientSection,string,typeof Activity,number?]>=[
     ["state",uiText("Состояние"),Activity],
-    ["insights",uiText("Инсайты"),BookOpenText,selected.insights.length],
+    ["insights",uiText("Инсайты"),BookOpenText,journal.insights?.length],
     ["feedback",uiText("Обратная связь"),MessageSquare,selected.messages.filter(item=>item.authorRole==="CLIENT").length],
     ["assignments",uiText("Задания и привычки"),ClipboardList,selected.assignments.filter(item=>item.status==="OPEN").length]
   ];
 
   return <div className={styles.stack}>
     <button className={styles.backButton} onClick={()=>setSelected(null)}><ChevronLeft size={17}/> {uiText(" Все клиенты")}</button>
-    <section className={styles.clientHeader}><span className={styles.avatar}>{selected.client.avatarUrl?<img src={selected.client.avatarUrl} alt=""/>:<UserRound size={19}/>}</span><div><h2>{clientName}</h2><p>{selected.client.email} · {selected.client.status==="ACTIVE"?uiText("Активная программа"):uiText("Доступ не активен")}</p></div><div className={styles.consentBadges}><span className={selected.client.metricsConsent?styles.goodBadge:styles.mutedBadge}>{uiText("Состояние: ")}{selected.client.metricsConsent?uiText("доступно"):uiText("закрыто")}</span><span className={selected.client.journalConsent?styles.goodBadge:styles.mutedBadge}>{uiText("Дневник: ")}{selected.client.journalConsent?uiText("доступен"):uiText("закрыт")}</span></div></section>
+    <section className={styles.clientHeader}><span className={styles.avatar}>{selected.client.avatarUrl?<img src={selected.client.avatarUrl} alt=""/>:<UserRound size={19}/>}</span><div><h2>{clientName}</h2><p>{selected.client.email} · {selected.client.status==="ACTIVE"?uiText("Активная программа"):uiText("Доступ не активен")}</p></div><div className={styles.consentBadges}><span className={selected.client.metricsConsent?styles.goodBadge:styles.mutedBadge}>{uiText("Состояние: ")}{selected.client.metricsConsent?uiText("доступно"):uiText("закрыто")}</span><span className={journal.allowed===true?styles.goodBadge:styles.mutedBadge}>{uiText("Дневник: ")}{journal.allowed===true?uiText("доступен"):journal.allowed===false?uiText("закрыт"):uiText("проверяем доступ")}</span></div></section>
     <nav className={styles.clientNav} aria-label={uiText("Разделы карточки клиента")}>{sections.map(([id,label,Icon,count])=><button key={id} className={section===id?styles.activeSection:""} onClick={()=>setSection(id)}><Icon size={17}/><span>{label}</span>{count!==undefined&&count>0&&<b>{count}</b>}</button>)}</nav>
 
     {section==="state"&&<div className={styles.stack}>
@@ -221,7 +223,14 @@ function ClientsView({workspace,selected,setSelected,setError,setNotice,openPlan
       {selected.correlations.length>0&&<section className={`${styles.panel} ${styles.stack}`}><h2>{uiText("Наблюдаемые связи")}</h2><p>{uiText("Связи рассчитаны по отметкам клиента и не означают причинность.")}</p>{selected.correlations.map((item,index)=><div className={styles.insightCard} key={`${item.habitTitle}-${item.metric}-${index}`}>{uiText(item.message)}</div>)}</section>}
     </div>}
 
-    {section==="insights"&&<section className={`${styles.panel} ${styles.stack}`}><div className={styles.sectionHead}><div><h2>{uiText("Инсайты и записи клиента")}</h2><p>{uiText("Записи Навигатора, которыми клиент разрешил делиться с вами.")}</p></div><BookOpenText size={22}/></div>{!selected.client.journalConsent?<div className={styles.notice}>{uiText("Дневник закрыт. Клиент может отдельно разрешить доступ в разделе «Мой коуч».")}</div>:selected.insights.length?selected.insights.map(item=><article className={styles.insightCard} key={item.id}><p>{item.text}</p><small>{date(item.createdAt)}</small></article>):<div className={styles.empty}>{uiText("У клиента пока нет записей и инсайтов.")}</div>}</section>}
+    {section==="insights"&&<section className={`${styles.panel} ${styles.stack}`}>
+      <div className={styles.sectionHead}><div><h2>{uiText("Инсайты и записи клиента")}</h2><p>{uiText("Записи Навигатора, которыми клиент разрешил делиться с вами.")}</p></div><BookOpenText size={22}/></div>
+      {journal.allowed === false ? <div className={styles.notice} role="status">{uiText("Дневник закрыт. Клиент может отдельно разрешить доступ в разделе «Мой коуч».")}</div>
+        : journal.failed ? <div className={styles.stack}><p role="status">{uiText("Не удалось загрузить записи дневника")}</p><button className={`${styles.button} ${styles.secondary}`} onClick={journal.reload}>{uiText("Повторить")}</button></div>
+        : !journal.insights ? <div className={styles.empty} role="status">{uiText("Проверяем доступ к дневнику...")}</div>
+        : journal.insights.length ? journal.insights.map(item=><article className={styles.insightCard} key={item.id}><p>{item.text}</p><small>{date(item.createdAt)}</small></article>)
+        : <div className={styles.empty}>{uiText("У клиента пока нет записей и инсайтов.")}</div>}
+    </section>}
 
     {section==="feedback"&&<div className={styles.feedbackLayout}><section className={`${styles.panel} ${styles.stack}`}><div className={styles.sectionHead}><div><h2>{uiText("История обратной связи")}</h2><p>{uiText("Ваш текст сразу появляется у клиента в разделе «Мой коуч».")}</p></div><MessageSquare size={22}/></div>{selected.messages.length?selected.messages.map(item=><article className={`${styles.feedbackItem} ${item.authorRole==="CLIENT"?styles.fromClient:""}`} key={item.id}><div className={styles.messageMeta}><strong>{item.authorRole==="CLIENT"?uiText("Ответ клиента"):uiText("От вас")}</strong><small>{date(item.createdAt)}</small></div><p>{item.text}</p></article>):<div className={styles.empty}>{uiText("Обратной связи пока нет. Напишите первое сообщение справа.")}</div>}</section><section className={`${styles.panel} ${styles.form}`}><h2>{uiText("Новая обратная связь")}</h2><p>{uiText("Сформулируйте наблюдение, рекомендацию или следующий шаг для клиента.")}</p><label>{uiText("Текст")}<textarea className={styles.textarea} value={msg} onChange={e=>setMsg(e.target.value)} placeholder={uiText("Например: на этой неделе ясность стала устойчивее. Сохрани текущий ритм и обрати внимание...")}/></label><button className={styles.button} disabled={selected.client.status!=="ACTIVE"||!msg.trim()} onClick={sendFeedback}><Send size={16}/> {uiText(" Отправить клиенту")}</button>{selected.client.status!=="ACTIVE"&&<div className={styles.notice}>{uiText("Отправка станет доступна после активации программы.")}</div>}</section></div>}
 
